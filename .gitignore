@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data (never commit raw EEG/ERP data)
+*.vhdr
+*.vmrk
+*.eeg
+*.edf
+*.bdf
+*.set
+*.fdt
+*.mff/
+*.raw
+*.fif
+*.cnt
+
+# Output
+*_output/
+*_qc_output/
+norms_output/
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
+
+# pytest
+.pytest_cache/
+
+# ruff
+.ruff_cache/

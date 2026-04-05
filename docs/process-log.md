@@ -1,0 +1,130 @@
+# Open Normative ERP — Process Log
+
+This is a living document tracking the development process, decisions made, lessons learned, and issues encountered while building the open normative ERP database. It follows the same pattern as open-normative-eeg's `validation-journey.md`.
+
+---
+
+## Project Inception — 2026-04-05
+
+### Decision: Dataset Selection
+
+**Datasets chosen:**
+1. **Nencki-Symfonia (ds004621)** — 42 subjects, 3-stim oddball + MSIT+
+2. **Isbell (ds006018)** — 127 subjects, auditory + visual oddball (ERP CORE)
+3. **TBI/UNM (ds003522)** — 96 subjects (controls + mTBI + chronic TBI), 3-stim auditory oddball
+
+**Rationale:** These three datasets were selected because:
+- All are CC0 licensed (no usage restrictions)
+- All include oddball paradigms (the most common clinical ERP paradigm)
+- Combined healthy subjects: ~201 (42 Nencki + 127 Isbell + ~32 TBI controls)
+- TBI dataset enables clinical characterization, not just healthy norms
+- Nencki is already used in Coherence Workstation's template library
+- Isbell provides the largest single-dataset sample for robust norms
+- Two datasets have 3-stimulus oddball (enabling P3a/P3b dissociation)
+
+**Limitation acknowledged:** Initial coverage is heavily skewed toward young adults (18-30). Age range expansion is a future priority.
+
+**Note:** ds004196 was initially considered as the TBI dataset but is actually an inner speech dataset. The correct TBI dataset is ds003522.
+
+### Decision: P3a vs P3b Distinction
+
+We treat P3a and P3b as separate components throughout the pipeline, NOT as a single "P300":
+
+- **P3b** — targets, parietal (Pz/CPz), 300-500ms, top-down attention/working memory
+- **P3a** — deviants (3-stim only), frontal (Fz/FCz), 200-350ms, bottom-up attentional capture
+
+This distinction is clinically critical, especially for TBI where P3b reduction is the most replicated finding. P3a may be relatively preserved, indicating intact bottom-up processing with impaired top-down control.
+
+### Decision: Architecture Mirrors open-normative-eeg
+
+The project structure, coding patterns, and tooling mirror open-normative-eeg to maintain consistency:
+- `PIPELINE_PARAMS` as single source of truth in `parameters.py`
+- Same `NormCell` dataclass for normative distributions
+- Same checkpoint/resume pattern in `build_norms.py`
+- Same comparison report structure (z-scores, FDR, severity labels)
+- Same QC sweep pattern (per-subject JSON, summary.md, ready/excluded lists)
+
+**Key differences from EEG:**
+- Added `epoching.py` module (EEG doesn't need epoching)
+- Added `tci.py` and `gfp.py` (ERP-specific metrics)
+- Normative key adds `paradigm` dimension
+- Filter settings: 0.1-40 Hz (vs 0.5-100 Hz for resting EEG)
+- No spectral/connectivity modules (replaced by component detection)
+
+### Decision: TCI/ARCparam from Coherence Workstation
+
+Porting the TCI (Temporal Coherence Index) implementation from `coherence-workstation/cw_eeg/self_coherence.py`. This provides:
+- Three impulse response models (alpha, gamma, log-normal)
+- AIC-based model selection
+- Natural frequency estimation via autocorrelation
+- Hilbert envelope as alternative method
+
+TCI is a subject-level metric (one value per paradigm/condition) that captures how temporally coherent the brain's ERP response is. High TCI = well-organized impulse response. Low TCI = disorganized temporal processing.
+
+### Decision: AODEMR Framework
+
+The AODEMR (Arousal-Orientation-Detection-Execution-Monitoring-Reorganization) clinical framework from Coherence Workstation organizes ERP components into a functional narrative. This bridges the gap between raw z-scores and clinical interpretation.
+
+### Decision: QC Before Norms
+
+Following the lesson learned from open-normative-eeg: always run QC before building norms. Bad subjects contaminate normative distributions and are much harder to identify post-hoc. QC scripts are real implementations with ERP-specific checks (event markers, epoch counts, trial balance), not just signal quality.
+
+---
+
+## Lessons from open-normative-eeg (Applied Here)
+
+These lessons from the EEG project informed our ERP approach:
+
+1. **Checkpoint/resume is essential.** Processing large datasets gets interrupted. Every subject's results must be saved immediately.
+
+2. **QC before norms, not after.** Running QC as a separate pre-step catches problems early. The LEMON project discovered subjects with remapped IDs, missing demographics, and equipment anomalies that would have silently corrupted norms.
+
+3. **Validation against literature is the strongest sanity check.** If P3b isn't larger for targets than standards, something is fundamentally wrong in the pipeline.
+
+4. **Cross-dataset validation reveals pipeline bugs.** When two independent datasets show different patterns, it's usually a loader bug (wrong event codes, different channel names) rather than a genuine population difference.
+
+5. **Single source of truth for parameters.** `PIPELINE_PARAMS` prevents configuration drift between normative building and clinical comparison.
+
+6. **Log-space statistics for skewed metrics.** ERP amplitudes (especially absolute values) are often right-skewed. Providing both raw and log-transformed normative statistics improves z-score accuracy.
+
+7. **Low-N warnings are critical.** A normative cell with N=5 looks the same as N=500 in the output but has vastly different reliability. Always flag thin bins.
+
+8. **The asrpy/numpy 2.x bug affects ~10-20% of subjects.** Plan for some subjects to fail ICA. The pipeline must be robust to per-subject failures.
+
+---
+
+## Status Tracking
+
+### Downloads
+| Dataset | Status | Notes |
+|---------|--------|-------|
+| Nencki (ds004621) | Not downloaded | Need to re-download (accidentally deleted) |
+| Isbell (ds006018) | Not downloaded | Need to re-download (accidentally deleted) |
+| TBI (ds003522) | Not downloaded | |
+
+### QC
+| Dataset | Status | Notes |
+|---------|--------|-------|
+| Nencki | Not started | Waiting for download |
+| Isbell | Not started | Waiting for download |
+| TBI | Not started | Waiting for download |
+
+### Core Library
+| Module | Status | Notes |
+|--------|--------|-------|
+| parameters.py | Not started | |
+| pipeline.py | Not started | |
+| preprocessing.py | Not started | Adapt from open-normative-eeg |
+| epoching.py | Not started | New for ERP |
+| components.py | Not started | New for ERP |
+| gfp.py | Not started | New for ERP |
+| tci.py | Not started | Port from CW self_coherence.py |
+| itc.py | Not started | New for ERP |
+| channels.py | Not started | Copy from open-normative-eeg |
+| normative.py | Not started | Adapt from open-normative-eeg |
+| compare.py | Not started | Adapt from open-normative-eeg |
+| io.py | Not started | Adapt from open-normative-eeg |
+| aodemr.py | Not started | Port from CW |
+| datasets/nencki.py | Not started | |
+| datasets/isbell.py | Not started | |
+| datasets/tbi.py | Not started | |
