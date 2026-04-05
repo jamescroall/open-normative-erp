@@ -304,9 +304,14 @@ def run_ica(raw, params):
 
 
 def preprocess_raw(raw, params):
-    """Run full preprocessing: filter, bad channels, ASR, ICA, re-reference.
+    """Run full preprocessing: filter, re-reference, bad channels, ASR, ICA.
 
     Returns (raw, preprocess_info dict).
+
+    Note: Average re-reference is applied EARLY (before ASR/ICA) because
+    ds003522 has large DC offsets from unreferenced recording (CPz ref).
+    These offsets cause SVD/LAPACK numerical failures in ASR and ICA.
+    Re-referencing first removes the offsets, making all subsequent steps stable.
     """
     info = {}
 
@@ -318,31 +323,41 @@ def preprocess_raw(raw, params):
     if raw.info["sfreq"] != params["resample_sfreq"]:
         raw.resample(params["resample_sfreq"], verbose=False)
 
-    # Bad channel detection and interpolation
+    # Average re-reference EARLY — removes DC offsets that break ASR/ICA
+    raw.set_eeg_reference(params.get("reference", "average"), verbose=False)
+    info["reference"] = params.get("reference", "average")
+
+    # Bad channel detection
     bads = detect_bad_channels(raw, params["bad_channels"])
     info["bad_channels"] = bads
     info["n_bad_channels"] = len(bads)
     if bads:
+        # Try interpolation first; fall back to dropping if it fails
+        # (interpolation requires valid montage/digitization which .set files may lack)
         raw.info["bads"] = bads
-        raw.interpolate_bads(verbose=False)
+        try:
+            raw.set_montage("standard_1020", on_missing="ignore", verbose=False)
+            raw.interpolate_bads(verbose=False)
+            info["bad_channel_action"] = "interpolated"
+        except Exception:
+            raw.drop_channels(bads)
+            info["bad_channel_action"] = "dropped"
 
     # ASR
     try:
         raw, asr_applied = apply_asr(raw, params["asr"])
         info["asr_applied"] = asr_applied
-    except Exception:
+    except Exception as e:
         info["asr_applied"] = False
+        info["asr_error"] = str(e)
 
     # ICA
     try:
         n_rejected = run_ica(raw, params["ica"])
         info["ica_components_rejected"] = n_rejected
-    except Exception:
+    except Exception as e:
         info["ica_components_rejected"] = 0
-
-    # Average re-reference
-    raw.set_eeg_reference(params.get("reference", "average"), verbose=False)
-    info["reference"] = params.get("reference", "average")
+        info["ica_error"] = str(e)
 
     return raw, info
 
@@ -1347,7 +1362,7 @@ def main():
                    and not c.startswith("tci__")  # waveform arrays, not scalar metrics
                    and not c.startswith("preprocess_bad")  # list of channel names
                    and df[c].dtype in [np.float64, np.int64, float, int]
-                   and df[c].notna().sum() >= 5]
+                   and df[c].notna().sum() >= min(5, len(df) // 2)]
 
     logger.info("Found %d metric columns for analysis", len(metric_cols))
 
