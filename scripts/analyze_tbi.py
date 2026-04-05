@@ -464,6 +464,24 @@ def compute_tci(evoked):
     if best2 and fits2[best2]["y_pred"] is not None:
         arc_waveform = fits2[best2]["y_pred"].tolist()
 
+    # Extract per-model fitted parameters
+    # Alpha: A (amplitude), tau (time-to-peak)
+    # Gamma: A (amplitude), n (cascade stages), tau (time constant per stage)
+    # Lognormal: A (amplitude), mu (log-center), sigma (log-width)
+    model_params = {}
+    for model_name in ["alpha", "gamma", "lognormal"]:
+        fit = fits2.get(model_name, {})
+        for pname, pval in fit.get("params", {}).items():
+            model_params[f"{model_name}_{pname}"] = pval
+
+    # Derived gamma metrics (if gamma was fitted)
+    gamma_params = fits2.get("gamma", {}).get("params", {})
+    if gamma_params.get("n") and gamma_params.get("tau"):
+        # Peak time of gamma = (n-1) * tau
+        model_params["gamma_peak_time_s"] = (gamma_params["n"] - 1) * gamma_params["tau"]
+        # Total cascade duration ~ n * tau
+        model_params["gamma_total_duration_s"] = gamma_params["n"] * gamma_params["tau"]
+
     return {
         "tci": tci,
         "best_model": best_model,
@@ -475,6 +493,8 @@ def compute_tci(evoked):
         "alpha_r2": fits2.get("alpha", {}).get("r_squared"),
         "gamma_r2": fits2.get("gamma", {}).get("r_squared"),
         "lognormal_r2": fits2.get("lognormal", {}).get("r_squared"),
+        # Per-model fitted parameters
+        **model_params,
         "gfp_peak_amplitude": gfp_peak_amp,
         "gfp_peak_latency_ms": gfp_peak_lat,
         "gfp_recovery_ms": gfp_recovery_ms,
