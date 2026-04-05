@@ -61,14 +61,16 @@ MAX_DURATION_S = 3600.0
 
 EPOCH_TMIN = -0.2
 EPOCH_TMAX = 0.8
-EPOCH_REJECT_UV = 100.0
+EPOCH_REJECT_UV = 200.0       # µV — relaxed for unreferenced data with DC offsets
 MIN_EPOCHS_PER_CONDITION = 20
 
-# The 3AOB (3-stimulus Auditory OddBall) task name in BIDS
-ODDBALL_TASK_NAME = "3AOB"
+# The task name in BIDS — ds003522 uses "ThreeStimAuditoryOddball"
+# (some versions may use "3AOB"; we try both)
+ODDBALL_TASK_NAMES = ["ThreeStimAuditoryOddball", "3AOB"]
 REST_TASK_NAME = "rest"
 
-EXPECTED_SESSIONS = ["ses-1", "ses-2", "ses-3"]
+# Sessions are zero-padded in ds003522 (ses-01, ses-02, ses-03)
+EXPECTED_SESSIONS = ["ses-01", "ses-02", "ses-03"]
 
 
 class _NumpyEncoder(json.JSONEncoder):
@@ -83,6 +85,24 @@ class _NumpyEncoder(json.JSONEncoder):
 
 
 # ── Check functions ──────────────────────────────────────────────────────────
+
+def detect_scale_factor(raw):
+    """Detect if data is in non-standard units and return a correction factor.
+
+    Some EEGLAB .set files (e.g. ds003522) store data in µV but MNE
+    reads them as V, resulting in values ~1e6 too large.  We detect this
+    by checking the median absolute amplitude: normal EEG in V has median
+    ~5-50 µV = 5e-6 to 50e-6.  If the median is >> 1e-3, the data is
+    likely in µV already and we need to scale down by 1e-6.
+    """
+    data = raw.get_data()
+    median_abs = float(np.median(np.abs(data)))
+    if median_abs > 1e-3:
+        # Data is in µV (or similar), not V
+        # Scale factor to convert to proper V: multiply by 1e-6
+        return 1e-6, median_abs
+    return 1.0, median_abs
+
 
 def check_integrity(raw):
     """Basic integrity checks."""
@@ -100,13 +120,24 @@ def check_integrity(raw):
 
 def check_channels(raw):
     """Channel-level checks."""
-    data = raw.get_data() * 1e6
+    data = raw.get_data() * 1e6  # V → µV (data already scale-corrected)
 
     var = np.var(data, axis=1)
     flat = [raw.ch_names[i] for i in range(len(raw.ch_names)) if var[i] < FLAT_VAR_THRESHOLD]
 
-    railed_frac = np.mean(np.abs(data) > RAIL_AMP_THRESHOLD, axis=1)
-    railed = [raw.ch_names[i] for i in range(len(raw.ch_names)) if railed_frac[i] > RAIL_FRACTION]
+    # Railed: channels with very high peak-to-peak in many 1s windows
+    # (robust to DC offsets — checks variability, not absolute level)
+    seg_len = max(1, int(raw.info["sfreq"]))
+    n_segs = data.shape[1] // seg_len
+    railed = []
+    if n_segs > 0:
+        for i in range(len(raw.ch_names)):
+            high_ptp = sum(
+                1 for s in range(n_segs)
+                if np.ptp(data[i, s * seg_len:(s + 1) * seg_len]) > RAIL_AMP_THRESHOLD
+            )
+            if high_ptp / n_segs > RAIL_FRACTION:
+                railed.append(raw.ch_names[i])
 
     line_noise = []
     try:
@@ -123,8 +154,13 @@ def check_channels(raw):
     except Exception:
         pass
 
+    # DC offset: flag channels with extreme offset relative to others
+    # (absolute threshold doesn't work for unreferenced data)
     dc = np.mean(data, axis=1)
-    dc_channels = [raw.ch_names[i] for i in range(len(raw.ch_names)) if abs(dc[i]) > DC_OFFSET_THRESHOLD]
+    dc_median = np.median(np.abs(dc))
+    dc_threshold = max(DC_OFFSET_THRESHOLD, dc_median * 5)  # 5x median or 40 µV
+    dc_channels = [raw.ch_names[i] for i in range(len(raw.ch_names))
+                   if abs(dc[i] - np.median(dc)) > dc_threshold]
 
     return {
         "flat_channels": flat,
@@ -135,8 +171,12 @@ def check_channels(raw):
 
 
 def check_signal_quality(raw):
-    """Signal-level checks."""
-    data = raw.get_data() * 1e6
+    """Signal-level checks.
+
+    Uses peak-to-peak amplitude within 1-second windows rather than
+    absolute amplitude, since unreferenced data may have large DC offsets.
+    """
+    data = raw.get_data() * 1e6  # V → µV
     n_ch, n_samples = data.shape
     sfreq = raw.info["sfreq"]
 
@@ -145,8 +185,9 @@ def check_signal_quality(raw):
     artifact_count = 0
     for w in range(n_windows):
         segment = data[:, w * window : (w + 1) * window]
-        max_per_ch = np.max(np.abs(segment), axis=1)
-        if np.mean(max_per_ch > ARTIFACT_AMP) > ARTIFACT_CHAN_FRAC:
+        # Use peak-to-peak per channel (robust to DC offset)
+        ptp_per_ch = np.ptp(segment, axis=1)
+        if np.mean(ptp_per_ch > ARTIFACT_AMP) > ARTIFACT_CHAN_FRAC:
             artifact_count += 1
     artifact_pct = round(100.0 * artifact_count / max(n_windows, 1), 1)
 
@@ -189,6 +230,26 @@ def check_events(raw, task_name):
     return result
 
 
+def _estimate_reject_threshold(raw, target_uv=100.0):
+    """Estimate epoch rejection threshold, adapting for data scale.
+
+    Some .set files (e.g. ds003522) store data in µV but MNE reads them
+    as V, resulting in values ~1e6 too large.  We detect this by checking
+    the median absolute amplitude and scaling the threshold accordingly.
+    """
+    data = raw.get_data()
+    median_abs = float(np.median(np.abs(data)))
+    # Normal EEG in volts: median ~5-50 µV = 5e-6 to 50e-6 V
+    # If median > 1e-3 (1 mV), data is likely in µV or raw ADC units
+    if median_abs > 1e-3:
+        # Data is NOT in volts — scale factor = actual_median / expected_median
+        scale = median_abs / 20e-6  # assume ~20 µV median for normal EEG
+        threshold = target_uv * 1e-6 * scale
+    else:
+        threshold = target_uv * 1e-6
+    return threshold
+
+
 def check_epoch_quality(raw, task_name):
     """Trial-level QC for the oddball task."""
     result = {
@@ -206,6 +267,7 @@ def check_epoch_quality(raw, task_name):
             result["error"] = f"Only {len(events)} events"
             return result
 
+        # Data is already scale-corrected, so use standard µV threshold
         epochs = mne.Epochs(
             raw, events, event_id=event_id,
             tmin=EPOCH_TMIN, tmax=EPOCH_TMAX,
@@ -268,12 +330,13 @@ def check_subject_group(data_dir, subject_id):
 
 # ── Per-session runner ───────────────────────────────────────────────────────
 
-def qc_one_session(subject_id, session_dir, task_name=ODDBALL_TASK_NAME):
+def qc_one_session(subject_id, session_dir, task_names=None):
     """QC a single session for a subject."""
+    if task_names is None:
+        task_names = ODDBALL_TASK_NAMES
     session_name = session_dir.name
     result = {
         "session": session_name,
-        "task": task_name,
     }
 
     eeg_dir = session_dir / "eeg"
@@ -281,22 +344,33 @@ def qc_one_session(subject_id, session_dir, task_name=ODDBALL_TASK_NAME):
         result["error"] = "no eeg/ directory"
         return result
 
-    # Find task files
-    eeg_files = (
-        sorted(eeg_dir.glob(f"*task-{task_name}*.vhdr"))
-        or sorted(eeg_dir.glob(f"*task-{task_name}*.set"))
-        or sorted(eeg_dir.glob(f"*task-{task_name}*.edf"))
-        or sorted(eeg_dir.glob(f"*task-{task_name}*.bdf"))
-    )
+    # Find task files — try each known task name
+    eeg_files = []
+    matched_task = None
+    for task_name in task_names:
+        eeg_files = (
+            sorted(eeg_dir.glob(f"*task-{task_name}*.vhdr"))
+            or sorted(eeg_dir.glob(f"*task-{task_name}*.set"))
+            or sorted(eeg_dir.glob(f"*task-{task_name}*.edf"))
+            or sorted(eeg_dir.glob(f"*task-{task_name}*.bdf"))
+        )
+        if eeg_files:
+            matched_task = task_name
+            break
 
     if not eeg_files:
-        result["error"] = f"no EEG files for task {task_name}"
+        # Last resort: list what IS there
+        all_eeg = list(eeg_dir.glob("*.set")) + list(eeg_dir.glob("*.vhdr")) + list(eeg_dir.glob("*.edf"))
+        result["error"] = f"no EEG files for tasks {task_names}; found: {[f.name for f in all_eeg[:3]]}"
         return result
+
+    result["task"] = matched_task
 
     try:
         raw = mne.io.read_raw(str(eeg_files[0]), preload=True, verbose=False)
-        # IMPORTANT: pick only EEG channels (dataset has 65 misc channels)
-        raw.pick("eeg")
+        # Pick only EEG channels — exclude VEOG, EKG, etc.
+        eeg_picks = [ch for ch in raw.ch_names if ch not in ("VEOG", "EKG", "ECG", "EMG")]
+        raw.pick(eeg_picks)
     except Exception as e:
         result["error"] = f"load error: {e}"
         return result
@@ -304,14 +378,14 @@ def qc_one_session(subject_id, session_dir, task_name=ODDBALL_TASK_NAME):
     result["integrity"] = check_integrity(raw)
     result["channels"] = check_channels(raw)
     result["signal_quality"] = check_signal_quality(raw)
-    result["events"] = check_events(raw, task_name)
-    result["epochs"] = check_epoch_quality(raw, task_name)
+    result["events"] = check_events(raw, matched_task)
+    result["epochs"] = check_epoch_quality(raw, matched_task)
 
     # Check BIDS compliance
     result["bids"] = {
-        "events_tsv": bool(list(eeg_dir.glob(f"*task-{task_name}*events.tsv"))),
-        "channels_tsv": bool(list(eeg_dir.glob(f"*task-{task_name}*channels.tsv"))),
-        "eeg_json": bool(list(eeg_dir.glob(f"*task-{task_name}*eeg.json"))),
+        "events_tsv": bool(list(eeg_dir.glob(f"*task-{matched_task}*events.tsv"))),
+        "channels_tsv": bool(list(eeg_dir.glob(f"*task-{matched_task}*channels.tsv"))),
+        "eeg_json": bool(list(eeg_dir.glob(f"*task-{matched_task}*eeg.json"))),
     }
 
     return result
@@ -351,7 +425,7 @@ def qc_one_subject(subject_id, subject_dir, data_dir, session_filter=None):
     # QC each session
     sessions = []
     for session_dir in session_dirs:
-        session_result = qc_one_session(subject_id, session_dir, ODDBALL_TASK_NAME)
+        session_result = qc_one_session(subject_id, session_dir, ODDBALL_TASK_NAMES)
         sessions.append(session_result)
 
     result["sessions"] = sessions

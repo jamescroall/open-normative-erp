@@ -386,7 +386,7 @@ def process_one_subject(subject_id, session_dir, data_dir):
         return result
 
     # Try various task names and file formats
-    task_names = ["3AOB", "oddball", "auditoryoddball"]
+    task_names = ["ThreeStimAuditoryOddball", "3AOB", "oddball", "auditoryoddball"]
     eeg_file = None
     for task in task_names:
         for ext in ["*.vhdr", "*.set", "*.edf", "*.bdf", "*.fif"]:
