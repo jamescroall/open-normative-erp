@@ -93,6 +93,31 @@ These lessons from the EEG project informed our ERP approach:
 
 ---
 
+## TBI ARCparam Research — 2026-04-05
+
+### Hypothesis: TCI/ARCparam may match or exceed P300 as a TBI biomarker
+
+**Key insight:** TBI is fundamentally a *connectivity* injury (diffuse axonal injury), not an *activation* injury. P300 measures local activation at one electrode; TCI measures whether the entire brain responded as a single coherent temporal act.
+
+**Literature findings on P300 in TBI:**
+- P3b amplitude reduced ~40% in acute concussion (d=1.1-1.4, Rapp et al. 2020)
+- BUT in ds003522 specifically (Cavanagh et al. 2019): group means for P3a and P3b were NOT significantly different between mTBI and controls (all t < 1)
+- P300 has high inter-individual variability (CV ~15%), limiting between-subject classification
+- AUC = 0.92 for acute detection but only with within-subject baseline comparison
+
+**Why TCI should be sensitive to TBI:**
+1. Uses GFP (all channels) vs single electrode — captures global response organization
+2. R² is normalized (0-1) — less affected by skull thickness, amplifier gain
+3. Fits full waveform morphology, not just peak amplitude
+4. Latency jitter appears as reduced R² (directly detected)
+5. Temporal disorganization is relatively specific to DAI
+
+**Analysis designed:** `scripts/analyze_tbi.py` — processes ds003522, extracts both traditional P300 and TCI/ARCparam metrics, runs head-to-head statistical comparison (effect sizes, AUCs, classification).
+
+**Prediction:** TCI will show larger effect sizes than P3b amplitude for controls vs mTBI discrimination, especially given ds003522's null P300 finding.
+
+---
+
 ## Status Tracking
 
 ### Downloads
