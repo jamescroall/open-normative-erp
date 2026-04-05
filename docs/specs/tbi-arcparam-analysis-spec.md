@@ -330,3 +330,52 @@ The hypothesis is *strongly* supported if:
 | ds003522 event codes unknown until download | Script auto-discovers event codes from BIDS events.tsv |
 | Cavanagh et al. already showed null P300 result → baseline is low | This is actually *good* for our hypothesis — room for TCI to do better |
 | Multiple comparisons across many metrics | FDR correction; pre-register primary comparison (TCI vs P3b, target condition) |
+
+---
+
+## 9. Results (2026-04-05)
+
+### Dataset
+- N=94 successful (2 processing failures out of 96)
+- Groups: 43 control, 26 sub-acute mTBI, 25 chronic TBI
+- Session 1 only (longitudinal analysis pending)
+
+### Primary Results
+
+| Metric | d (Ctrl vs mTBI) | p | d (Ctrl vs Chronic) | p |
+|--------|-----------------|-------|---------------------|-------|
+| **GFP recovery (ms)** | **0.91** | **0.018** | **0.87** | **0.010** |
+| **TCI (target)** | **0.57** | **0.054** | -0.12 | 0.860 |
+| Gamma total duration | 0.17 | 0.769 | **0.53** | **0.037** |
+| Arc amplitude | 0.32 | 0.074 | 0.26 | 0.104 |
+| P3b amplitude | 0.22 | 0.221 | 0.26 | 0.285 |
+| P3b latency | 0.07 | 0.685 | 0.19 | 0.387 |
+
+### Success Criteria Assessment
+
+1. **TCI d > P3b d**: YES — 0.57 vs 0.22
+2. **TCI AUC > P3b AUC**: NOT YET TESTED (ROC analysis pending)
+3. **Combined > individual**: NOT YET TESTED
+4. **TCI significant where P3b is not**: BORDERLINE — p=0.054 vs p=0.221
+5. **Longitudinal**: NOT YET TESTED
+
+### Novel Finding: GFP Recovery as TBI Biomarker
+
+GFP recovery time — the time for the global field power to return to baseline after stimulus — showed the largest effect (d=0.91) and is statistically significant for both mTBI and chronic TBI. This metric has not been reported as a TBI biomarker in the literature and emerges naturally from the ARCparam pipeline.
+
+**Specificity concern**: GFP recovery may flag reduced cortical engagement generally (depression, ADHD, fatigue, aging), not just TBI. The chronic TBI group is older (36±12 vs 28±10). Age-controlled analysis is needed. Combining GFP recovery with TCI (temporal disorganization) may increase specificity.
+
+### Unexpected Finding: TCI Dissociates Acute from Chronic
+
+TCI shows d=0.57 for mTBI but d=-0.12 for chronic TBI. This suggests acute temporal disorganization (from recent DAI) that recovers over time — consistent with partial remyelination. The gamma cascade parameters (total duration, peak time) pick up the chronic changes instead, suggesting the chronic brain produces coherent but *compressed* processing.
+
+---
+
+## 10. Next Steps
+
+1. Age-controlled analysis (ANCOVA or matched subgroups)
+2. Multivariate classifier (TCI + GFP recovery + gamma params + P3b)
+3. Add resting-state spectral slope from ds003522 (CW's key substrate metric)
+4. Add resting connectivity features (dwPLI — Thatcher-style)
+5. Longitudinal analysis (sessions 2 and 3)
+6. Integration into CW three-layer model and TBI phenotype detection
