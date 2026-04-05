@@ -25,6 +25,10 @@ datasets = [
     "requests",
     "tqdm",
 ]
+analysis = [
+    "scikit-learn>=1.2",
+    "matplotlib>=3.7",
+]
 dev = [
     "pytest>=7.0",
     "ruff>=0.1",

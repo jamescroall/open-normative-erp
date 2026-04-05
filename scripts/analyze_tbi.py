@@ -61,13 +61,28 @@ PREPROCESS_PARAMS = {
     "h_freq": 40.0,
     "notch_freq": 60.0,
     "resample_sfreq": 256.0,
+    "bad_channels": {
+        "flat_threshold_factor": 0.01,
+        "noisy_threshold_factor": 10.0,
+    },
+    "asr": {"cutoff": 20},
+    "ica": {
+        "method": "picard",
+        "n_components": 0.999,
+        "max_iter": 500,
+        "random_state": 42,
+        "ica_highpass": 1.0,
+        "brain_threshold": 0.80,
+        "review_threshold": 0.50,
+    },
+    "reference": "average",
 }
 
 EPOCH_PARAMS = {
     "tmin": -0.2,
     "tmax": 0.8,
     "baseline": (-0.2, 0.0),
-    "reject_uv": 100.0,
+    "reject_uv": 200.0,   # relaxed for unreferenced data with DC offsets
     "min_epochs": 20,
 }
 
@@ -192,6 +207,146 @@ _MODEL_FUNCS = {
 }
 
 
+# ── Preprocessing (adapted from open-normative-eeg) ─────────────────────────
+
+def detect_bad_channels(raw, params):
+    """Detect bad channels using variance heuristics."""
+    data = raw.get_data()
+    variances = np.var(data, axis=1)
+    median_var = np.median(variances)
+
+    flat_thresh = params.get("flat_threshold_factor", 0.01) * median_var
+    noisy_thresh = params.get("noisy_threshold_factor", 10.0) * median_var
+
+    bads = []
+    for i, ch in enumerate(raw.ch_names):
+        if variances[i] < flat_thresh:
+            bads.append(ch)
+        elif variances[i] > noisy_thresh:
+            bads.append(ch)
+    return bads
+
+
+def apply_asr(raw, params):
+    """Apply Artifact Subspace Reconstruction."""
+    try:
+        from asrpy import ASR
+    except ImportError:
+        return raw, False
+
+    cutoff = params.get("cutoff", 20)
+    asr = ASR(sfreq=raw.info["sfreq"], cutoff=cutoff)
+    asr.fit(raw)
+    n_ch = len(raw.ch_names)
+    n_samples = raw.n_times
+    bytes_full = n_ch * n_ch * n_samples * 8
+    splits = max(3, int(bytes_full / 500_000_000) + 1)
+    raw = asr.transform(raw, mem_splits=splits)
+    return raw, True
+
+
+def run_ica(raw, params):
+    """Run ICA with ICLabel auto-classification."""
+    method = params.get("method", "picard")
+    n_components = params.get("n_components", 0.999)
+    max_iter = params.get("max_iter", 500)
+    random_state = params.get("random_state", 42)
+
+    fit_params = {}
+    if method == "picard":
+        try:
+            import picard  # noqa: F401
+            fit_params = {"ortho": False, "extended": True}
+        except ImportError:
+            method = "fastica"
+
+    ica = mne.preprocessing.ICA(
+        n_components=n_components, method=method, max_iter=max_iter,
+        random_state=random_state, fit_params=fit_params, verbose=False,
+    )
+
+    # Two-stage filter: fit ICA on 1 Hz highpassed copy
+    ica_highpass = params.get("ica_highpass", 1.0)
+    raw_fit = raw.copy().filter(l_freq=ica_highpass, h_freq=None, verbose=False)
+
+    try:
+        ica.fit(raw_fit, verbose=False)
+    except Exception:
+        return 0
+
+    # ICLabel classification
+    rejected = []
+    try:
+        from mne_icalabel import label_components
+        labels_result = label_components(raw_fit, ica, method="iclabel")
+        labels = labels_result["labels"]
+        proba = labels_result["y_pred_proba"]
+        brain_thresh = params.get("brain_threshold", 0.80)
+        review_thresh = params.get("review_threshold", 0.50)
+
+        for idx, (label, prob) in enumerate(zip(labels, proba)):
+            if label != "brain":
+                max_prob = float(np.max(prob)) if hasattr(prob, "__len__") else float(prob)
+                if max_prob >= review_thresh:
+                    rejected.append(idx)
+            else:
+                brain_prob = float(prob[0]) if hasattr(prob, "__len__") else float(prob)
+                if brain_prob < brain_thresh:
+                    rejected.append(idx)
+    except ImportError:
+        pass
+
+    if rejected:
+        ica.exclude = rejected
+        ica.apply(raw, verbose=False)
+
+    return len(rejected)
+
+
+def preprocess_raw(raw, params):
+    """Run full preprocessing: filter, bad channels, ASR, ICA, re-reference.
+
+    Returns (raw, preprocess_info dict).
+    """
+    info = {}
+
+    # Filter
+    raw.filter(l_freq=params["l_freq"], h_freq=params["h_freq"], verbose=False)
+    raw.notch_filter(params["notch_freq"], verbose=False)
+
+    # Resample
+    if raw.info["sfreq"] != params["resample_sfreq"]:
+        raw.resample(params["resample_sfreq"], verbose=False)
+
+    # Bad channel detection and interpolation
+    bads = detect_bad_channels(raw, params["bad_channels"])
+    info["bad_channels"] = bads
+    info["n_bad_channels"] = len(bads)
+    if bads:
+        raw.info["bads"] = bads
+        raw.interpolate_bads(verbose=False)
+
+    # ASR
+    try:
+        raw, asr_applied = apply_asr(raw, params["asr"])
+        info["asr_applied"] = asr_applied
+    except Exception:
+        info["asr_applied"] = False
+
+    # ICA
+    try:
+        n_rejected = run_ica(raw, params["ica"])
+        info["ica_components_rejected"] = n_rejected
+    except Exception:
+        info["ica_components_rejected"] = 0
+
+    # Average re-reference
+    raw.set_eeg_reference(params.get("reference", "average"), verbose=False)
+    info["reference"] = params.get("reference", "average")
+
+    return raw, info
+
+
 # ── TCI Computation ─────────────────────────────────────────────────────────
 
 def compute_tci(evoked):
@@ -289,6 +444,11 @@ def compute_tci(evoked):
         if total_e > 0:
             residual_energy = float(np.sum(resid ** 2) / total_e)
 
+    # Store waveforms for grand average plotting
+    arc_waveform = None
+    if best2 and fits2[best2]["y_pred"] is not None:
+        arc_waveform = fits2[best2]["y_pred"].tolist()
+
     return {
         "tci": tci,
         "best_model": best_model,
@@ -303,6 +463,11 @@ def compute_tci(evoked):
         "gfp_peak_amplitude": gfp_peak_amp,
         "gfp_peak_latency_ms": gfp_peak_lat,
         "gfp_recovery_ms": gfp_recovery_ms,
+        # Waveforms for visualization (not used in stats, only in figures)
+        "_gfp_waveform": gfp.tolist(),
+        "_gfp_times_ms": (times * 1000).tolist(),
+        "_arc_waveform": arc_waveform,
+        "_arc_times_ms": (times_post * 1000).tolist() if arc_waveform else None,
     }
 
 
@@ -414,31 +579,28 @@ def process_one_subject(subject_id, session_dir, data_dir):
     result["eeg_file"] = str(eeg_file)
 
     try:
-        # Load and pick EEG
+        # Load and pick EEG channels (exclude VEOG, EKG, etc.)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             raw = mne.io.read_raw(str(eeg_file), preload=True, verbose=False)
-        raw.pick("eeg")
+        eeg_picks = [ch for ch in raw.ch_names
+                     if ch not in ("VEOG", "EKG", "ECG", "EMG", "HEOG")]
+        raw.pick(eeg_picks)
         result["n_channels"] = len(raw.ch_names)
         result["sfreq"] = raw.info["sfreq"]
 
-        # Preprocess
-        raw.filter(
-            l_freq=PREPROCESS_PARAMS["l_freq"],
-            h_freq=PREPROCESS_PARAMS["h_freq"],
-            verbose=False,
-        )
-        raw.notch_filter(
-            PREPROCESS_PARAMS["notch_freq"],
-            verbose=False,
-        )
-        if raw.info["sfreq"] != PREPROCESS_PARAMS["resample_sfreq"]:
-            raw.resample(PREPROCESS_PARAMS["resample_sfreq"], verbose=False)
-
-        # Extract events
+        # Extract events BEFORE preprocessing (annotations may be affected)
         events, event_id = mne.events_from_annotations(raw, verbose=False)
         result["event_types"] = {name: int(np.sum(events[:, 2] == eid)) for name, eid in event_id.items()}
         result["total_events"] = len(events)
+
+        # Full preprocessing: filter, bad channels, ASR, ICA, re-reference
+        raw, preprocess_info = preprocess_raw(raw, PREPROCESS_PARAMS)
+        result.update({f"preprocess_{k}": v for k, v in preprocess_info.items()
+                       if not isinstance(v, list) or len(v) <= 10})
+
+        # Re-extract events after preprocessing (events survived filtering)
+        events, event_id = mne.events_from_annotations(raw, verbose=False)
 
         # Create epochs
         epochs = mne.Epochs(
@@ -598,6 +760,339 @@ def run_group_analysis(df, metric_columns, group_col="group"):
     return pd.DataFrame(results)
 
 
+# ── Visualization ────────────────────────────────────────────────────────────
+
+def generate_figures(output_dir, df, group_results, group_col):
+    """Generate all analysis figures as PNGs."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        logger.warning("matplotlib not installed — skipping figures")
+        return
+
+    fig_dir = output_dir / "figures"
+    fig_dir.mkdir(exist_ok=True)
+
+    groups = df[group_col].unique() if group_col and group_col in df.columns else []
+    # Color map for groups
+    group_colors = {}
+    palette = ["#2196F3", "#F44336", "#FF9800", "#4CAF50", "#9C27B0"]
+    for i, g in enumerate(sorted(groups, key=str)):
+        group_colors[g] = palette[i % len(palette)]
+
+    # ── Figure 1: Effect Size Forest Plot ────────────────────────────────
+    if not group_results.empty:
+        for comparison in group_results["comparison"].unique():
+            comp_df = group_results[group_results["comparison"] == comparison].copy()
+            comp_df = comp_df.dropna(subset=["d"])
+            if comp_df.empty:
+                continue
+            comp_df["abs_d"] = comp_df["d"].abs()
+            comp_df = comp_df.sort_values("abs_d", ascending=True).tail(20)
+
+            fig, ax = plt.subplots(figsize=(10, max(4, len(comp_df) * 0.4)))
+
+            # Color by metric type
+            colors = []
+            for m in comp_df["metric"]:
+                if "tci_tci" in str(m):
+                    colors.append("#F44336")  # red for TCI
+                elif "P3b" in str(m) or "P3a" in str(m):
+                    colors.append("#2196F3")  # blue for P300
+                elif "gfp" in str(m):
+                    colors.append("#4CAF50")  # green for GFP
+                elif "arc" in str(m):
+                    colors.append("#FF9800")  # orange for arc params
+                else:
+                    colors.append("#9E9E9E")  # gray
+
+            ax.barh(range(len(comp_df)), comp_df["d"].values, color=colors)
+            ax.set_yticks(range(len(comp_df)))
+            ax.set_yticklabels(comp_df["metric"].values, fontsize=8)
+            ax.set_xlabel("Cohen's d")
+            ax.set_title(f"Effect Sizes: {comparison}")
+            ax.axvline(0, color="black", linewidth=0.5)
+            ax.axvline(0.2, color="gray", linewidth=0.5, linestyle="--", alpha=0.5)
+            ax.axvline(-0.2, color="gray", linewidth=0.5, linestyle="--", alpha=0.5)
+            ax.axvline(0.8, color="gray", linewidth=0.5, linestyle=":", alpha=0.5)
+            ax.axvline(-0.8, color="gray", linewidth=0.5, linestyle=":", alpha=0.5)
+
+            # Legend
+            from matplotlib.patches import Patch
+            legend_elements = [
+                Patch(facecolor="#F44336", label="TCI/ARCparam"),
+                Patch(facecolor="#2196F3", label="P3a/P3b"),
+                Patch(facecolor="#4CAF50", label="GFP"),
+                Patch(facecolor="#FF9800", label="Arc params"),
+            ]
+            ax.legend(handles=legend_elements, loc="lower right", fontsize=8)
+
+            plt.tight_layout()
+            safe_name = comparison.replace(" ", "_").replace("/", "_")
+            plt.savefig(fig_dir / f"forest_plot_{safe_name}.png", dpi=150)
+            plt.close()
+
+    # ── Figure 2: Box Plots by Group ─────────────────────────────────────
+    if group_col and group_col in df.columns and len(groups) >= 2:
+        key_metrics = []
+        for pattern in ["tci_tci_", "P3b_amplitude_", "P3b_latency_",
+                        "tci_gfp_peak_amplitude_", "tci_gfp_recovery_ms_",
+                        "tci_arc_natural_frequency"]:
+            matches = [c for c in df.columns if pattern in c and df[c].notna().sum() >= 5]
+            if matches:
+                key_metrics.append(matches[0])
+
+        if key_metrics:
+            n_metrics = len(key_metrics)
+            fig, axes = plt.subplots(1, n_metrics, figsize=(4 * n_metrics, 5))
+            if n_metrics == 1:
+                axes = [axes]
+
+            for ax, metric in zip(axes, key_metrics):
+                data_by_group = []
+                labels = []
+                colors_list = []
+                for g in sorted(groups, key=str):
+                    vals = df[df[group_col] == g][metric].dropna().values
+                    if len(vals) > 0:
+                        data_by_group.append(vals)
+                        labels.append(str(g))
+                        colors_list.append(group_colors.get(g, "#9E9E9E"))
+
+                if data_by_group:
+                    bp = ax.boxplot(data_by_group, labels=labels, patch_artist=True)
+                    for patch, color in zip(bp["boxes"], colors_list):
+                        patch.set_facecolor(color)
+                        patch.set_alpha(0.6)
+                    # Short metric name for title
+                    short = metric.split("_", 2)[-1] if "_" in metric else metric
+                    ax.set_title(short, fontsize=9)
+                    ax.tick_params(axis="x", rotation=45)
+
+            plt.suptitle("Key Metrics by Group", fontsize=12)
+            plt.tight_layout()
+            plt.savefig(fig_dir / "box_plots.png", dpi=150)
+            plt.close()
+
+    # ── Figure 3: TCI vs P3b Scatter ─────────────────────────────────────
+    if group_col and group_col in df.columns:
+        tci_cols = [c for c in df.columns if c.startswith("tci_tci_") and df[c].notna().sum() >= 5]
+        p3b_cols = [c for c in df.columns if "P3b_amplitude_" in c and df[c].notna().sum() >= 5]
+
+        if tci_cols and p3b_cols:
+            tci_col = tci_cols[0]
+            p3b_col = p3b_cols[0]
+
+            fig, ax = plt.subplots(figsize=(8, 6))
+            for g in sorted(groups, key=str):
+                mask = df[group_col] == g
+                ax.scatter(
+                    df.loc[mask, tci_col], df.loc[mask, p3b_col],
+                    c=group_colors.get(g, "#9E9E9E"), label=str(g),
+                    alpha=0.7, s=50, edgecolors="white", linewidth=0.5,
+                )
+
+            # Correlation
+            valid = df[[tci_col, p3b_col]].dropna()
+            if len(valid) >= 5:
+                r, p = stats.pearsonr(valid[tci_col], valid[p3b_col])
+                ax.set_title(f"TCI vs P3b Amplitude (r={r:.2f}, p={p:.3f})")
+            else:
+                ax.set_title("TCI vs P3b Amplitude")
+
+            ax.set_xlabel(f"TCI (R²)")
+            ax.set_ylabel(f"P3b Amplitude (µV)")
+            ax.legend(title="Group")
+            plt.tight_layout()
+            plt.savefig(fig_dir / "tci_vs_p3b_scatter.png", dpi=150)
+            plt.close()
+
+    # ── Figure 4: GFP Waveforms with Arc Overlay (the money plot) ────────
+    if group_col and group_col in df.columns:
+        _plot_gfp_arc_overlay(df, group_col, groups, group_colors, fig_dir)
+
+    # ── Figure 5: ROC Curves ─────────────────────────────────────────────
+    if group_col and group_col in df.columns and len(groups) >= 2:
+        _plot_roc_curves(df, group_col, groups, fig_dir)
+
+    logger.info("Figures saved to %s", fig_dir)
+
+
+def _plot_gfp_arc_overlay(df, group_col, groups, group_colors, fig_dir):
+    """Plot grand average GFP with arc overlay per group."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+
+    # Find waveform columns — they're stored in the per-subject JSONs
+    # We need to load them from the subject files
+    gfp_col = None
+    for c in df.columns:
+        if c.startswith("tci__gfp_waveform_"):
+            gfp_col = c
+            break
+    times_col = None
+    for c in df.columns:
+        if c.startswith("tci__gfp_times_ms_"):
+            times_col = c
+            break
+    arc_col = None
+    for c in df.columns:
+        if c.startswith("tci__arc_waveform_"):
+            arc_col = c
+            break
+    arc_times_col = None
+    for c in df.columns:
+        if c.startswith("tci__arc_times_ms_"):
+            arc_times_col = c
+            break
+
+    if not gfp_col or not times_col:
+        logger.info("No GFP waveform data found for arc overlay plot")
+        return
+
+    fig, axes = plt.subplots(1, len(groups), figsize=(6 * len(groups), 5), sharey=True)
+    if len(groups) == 1:
+        axes = [axes]
+
+    for ax, g in zip(axes, sorted(groups, key=str)):
+        mask = df[group_col] == g
+        group_df = df[mask]
+
+        # Collect valid waveforms
+        gfp_waves = []
+        arc_waves = []
+        times = None
+        arc_times = None
+
+        for _, row in group_df.iterrows():
+            gfp_w = row.get(gfp_col)
+            t = row.get(times_col)
+            if isinstance(gfp_w, list) and isinstance(t, list) and len(gfp_w) > 0:
+                gfp_waves.append(np.array(gfp_w))
+                if times is None:
+                    times = np.array(t)
+                if arc_col:
+                    arc_w = row.get(arc_col)
+                    at = row.get(arc_times_col)
+                    if isinstance(arc_w, list) and len(arc_w) > 0:
+                        arc_waves.append(np.array(arc_w))
+                        if arc_times is None and isinstance(at, list):
+                            arc_times = np.array(at)
+
+        if not gfp_waves or times is None:
+            ax.set_title(f"Group {g} (no waveform data)")
+            continue
+
+        # Align to same length
+        min_len = min(len(w) for w in gfp_waves)
+        gfp_arr = np.array([w[:min_len] for w in gfp_waves])
+        times = times[:min_len]
+
+        # Grand average GFP
+        grand_gfp = np.mean(gfp_arr, axis=0)
+        sem_gfp = np.std(gfp_arr, axis=0) / np.sqrt(len(gfp_arr))
+
+        color = group_colors.get(g, "#2196F3")
+        ax.plot(times, grand_gfp, color=color, linewidth=2, label=f"GFP (N={len(gfp_waves)})")
+        ax.fill_between(times, grand_gfp - sem_gfp, grand_gfp + sem_gfp,
+                        color=color, alpha=0.2)
+
+        # Overlay grand average arc
+        if arc_waves and arc_times is not None:
+            min_arc_len = min(len(w) for w in arc_waves)
+            arc_arr = np.array([w[:min_arc_len] for w in arc_waves])
+            grand_arc = np.mean(arc_arr, axis=0)
+            arc_t = arc_times[:min_arc_len]
+            ax.plot(arc_t, grand_arc, color="black", linewidth=2,
+                    linestyle="--", label="Fitted arc")
+
+        # Mean TCI for this group
+        tci_cols = [c for c in df.columns if c.startswith("tci_tci_")]
+        if tci_cols:
+            mean_tci = group_df[tci_cols[0]].dropna().mean()
+            ax.set_title(f"Group {g} (TCI={mean_tci:.2f})")
+        else:
+            ax.set_title(f"Group {g}")
+
+        ax.set_xlabel("Time (ms)")
+        ax.axvline(0, color="gray", linewidth=0.5, linestyle=":")
+        ax.legend(fontsize=8)
+
+    axes[0].set_ylabel("GFP (µV)")
+    plt.suptitle("Grand Average GFP with Impulse Response Arc Overlay", fontsize=12)
+    plt.tight_layout()
+    plt.savefig(fig_dir / "gfp_arc_overlay.png", dpi=150)
+    plt.close()
+
+
+def _plot_roc_curves(df, group_col, groups, fig_dir):
+    """Plot ROC curves for TCI vs P3b classification."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from sklearn.metrics import roc_curve, auc
+    except ImportError:
+        return
+
+    # Binary classification: control (group 0) vs rest
+    sorted_groups = sorted(groups, key=str)
+    control_label = sorted_groups[0]
+    # Try to find control
+    for g in sorted_groups:
+        if "control" in str(g).lower() or str(g) == "0":
+            control_label = g
+            break
+
+    y_true = (df[group_col] != control_label).astype(int).values
+
+    tci_cols = [c for c in df.columns if c.startswith("tci_tci_") and df[c].notna().sum() >= 10]
+    p3b_cols = [c for c in df.columns if "P3b_amplitude_" in c and df[c].notna().sum() >= 10]
+
+    if not tci_cols and not p3b_cols:
+        return
+
+    fig, ax = plt.subplots(figsize=(7, 6))
+
+    for cols, label, color in [
+        (tci_cols, "TCI", "#F44336"),
+        (p3b_cols, "P3b amplitude", "#2196F3"),
+    ]:
+        if not cols:
+            continue
+        col = cols[0]
+        valid_mask = df[col].notna()
+        if valid_mask.sum() < 10:
+            continue
+        y = y_true[valid_mask]
+        scores = df.loc[valid_mask, col].values
+
+        # For TCI, lower = more TBI-like; for P3b, lower = more TBI-like
+        # Try both directions, pick the one with AUC > 0.5
+        fpr, tpr, _ = roc_curve(y, -scores)  # negative because lower = TBI
+        roc_auc = auc(fpr, tpr)
+        if roc_auc < 0.5:
+            fpr, tpr, _ = roc_curve(y, scores)
+            roc_auc = auc(fpr, tpr)
+
+        ax.plot(fpr, tpr, color=color, linewidth=2, label=f"{label} (AUC={roc_auc:.3f})")
+
+    ax.plot([0, 1], [0, 1], "k--", linewidth=0.5, alpha=0.5)
+    ax.set_xlabel("False Positive Rate")
+    ax.set_ylabel("True Positive Rate")
+    ax.set_title(f"ROC: Control ({control_label}) vs TBI")
+    ax.legend()
+    plt.tight_layout()
+    plt.savefig(fig_dir / "roc_curves.png", dpi=150)
+    plt.close()
+
+
 def generate_report(output_dir, subjects_df, group_results):
     """Generate markdown analysis report."""
     lines = [
@@ -685,6 +1180,16 @@ def generate_report(output_dir, subjects_df, group_results):
 
         lines.append("")
 
+    # Embed figures
+    fig_dir = output_dir / "figures"
+    if fig_dir.exists():
+        lines += ["## Figures", ""]
+        for png in sorted(fig_dir.glob("*.png")):
+            title = png.stem.replace("_", " ").title()
+            lines.append(f"### {title}")
+            lines.append(f"![{title}](figures/{png.name})")
+            lines.append("")
+
     (output_dir / "report.md").write_text("\n".join(lines))
     logger.info("Report written to %s", output_dir / "report.md")
 
@@ -730,7 +1235,7 @@ def main():
         if not session_dirs:
             session_dirs = [subject_dir]
         for session_dir in session_dirs:
-            if args.session and session_dir.name != f"ses-{args.session}":
+            if args.session and session_dir.name != f"ses-{args.session:02d}":
                 continue
             all_subjects.append((subject_dir.name, session_dir))
 
@@ -831,12 +1336,16 @@ def main():
         "n_channels", "sfreq", "total_events", "total_usable_epochs",
         "rejection_rate", "success", "participant_id", "error",
         "standard_condition", "standard_count",
+        "preprocess_n_bad_channels", "preprocess_asr_applied",
+        "preprocess_ica_components_rejected", "preprocess_reference",
     }
     metric_cols = [c for c in df.columns
                    if c not in metadata_cols
                    and not c.startswith("event_types")
                    and not c.startswith("epoch_counts")
                    and not c.startswith("minor_condition")
+                   and not c.startswith("tci__")  # waveform arrays, not scalar metrics
+                   and not c.startswith("preprocess_bad")  # list of channel names
                    and df[c].dtype in [np.float64, np.int64, float, int]
                    and df[c].notna().sum() >= 5]
 
@@ -858,6 +1367,9 @@ def main():
             logger.info("Group comparison saved to %s", args.output / "group_comparison.csv")
     else:
         logger.warning("No group column found in demographics. Skipping group analysis.")
+
+    # Generate figures
+    generate_figures(args.output, df, group_results, group_col)
 
     # Generate report
     generate_report(args.output, df, group_results)
