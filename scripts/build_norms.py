@@ -615,7 +615,9 @@ def main():
                     group = row.get("group")
 
             # Filter by control group if specified
-            if args.control_group is not None:
+            # Only applies to datasets that HAVE a group column —
+            # datasets without groups (healthy norms) pass through
+            if args.control_group is not None and group is not None:
                 if str(group) != str(args.control_group):
                     total_skipped += 1
                     continue
