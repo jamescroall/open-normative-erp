@@ -1,6 +1,8 @@
 # Open Normative ERP
 
-Open-source normative ERP (Event-Related Potential) database with research-grade component extraction, temporal PCA, and novel ARCparam/TCI biomarkers. Sibling project to [open-normative-eeg](https://github.com/jcroall/open-normative-eeg).
+Open-source normative ERP (Event-Related Potential) database with research-grade component extraction, temporal PCA, spatial ICA, and novel ARCparam/TCI biomarkers. Sibling project to [open-normative-eeg](https://github.com/jcroall/open-normative-eeg).
+
+This is an **open learning project** — we're building and comparing multiple extraction approaches (window-based, temporal PCA, spatial ICA, ARCparam) on the same data to determine what works best for clinical normative databases. Everything is open source with CC0 data so the methods can be inspected, reproduced, and improved by anyone.
 
 ## What This Does
 
@@ -40,7 +42,7 @@ Following Luck (2014) and Kappenman et al. (2021, ERP CORE) recommendations:
 
 Components extracted: N1 (80-150ms), P2 (150-250ms), N2 (180-350ms), P3a (200-350ms), P3b (300-500ms). P3a and P3b are always separate — never collapsed into "P300".
 
-### Tier 2: Temporal PCA (post-hoc, in `tpca_extract.py`)
+### Tier 2: Temporal PCA (post-hoc, in `tpca_extract.py`) — Academic Standard
 
 The gold standard for normative ERP databases (used by the HBI Database):
 
@@ -51,7 +53,18 @@ The gold standard for normative ERP databases (used by the HBI Database):
 
 tPCA solves the problem that P3a and P3b overlap between 300-400ms. Fixed windows mix them; tPCA separates them mathematically based on the actual variance structure in the data.
 
-### Tier 3: ARCparam/TCI (per-subject, in `analyze_erp.py`)
+### Tier 3: Spatial ICA (post-hoc, in `spatial_ica_extract.py`) — HBI/Kropotov Method
+
+The approach used by the HBI Database (Kropotov et al., 2009, 2011):
+
+- Spatial ICA on the grand-average ERP (decomposes channel dimension)
+- Yields **spatially independent source maps** with time courses
+- Fixed spatial filters derived from grand average, applied per-subject
+- Complementary to tPCA: spatial ICA enforces spatial independence, tPCA enforces temporal orthogonality
+
+We implement this alongside tPCA so we can **compare** which decomposition gives cleaner normative distributions on the same data — a comparison that hasn't been published.
+
+### Tier 4: ARCparam/TCI (per-subject, in `analyze_erp.py`)
 
 Novel metrics from Coherence Workstation, not found in any other normative database:
 
@@ -119,15 +132,19 @@ Each script has checkpoint/resume — safe to interrupt and restart. Produces pe
 
 Preprocessing pipeline: bandpass filter (0.1-40 Hz) -> notch filter -> resample (256 Hz) -> average re-reference -> bad channel detection/interpolation -> ASR (cutoff=20) -> ICA (PICARD + ICLabel)
 
-### Step 4: tPCA component extraction (post-processing)
+### Step 4: Component decomposition (post-processing)
 
 ```bash
+# Temporal PCA (academic standard — Dien 2010)
 .venv/bin/python scripts/tpca_extract.py ./nencki_output/ --all-conditions
 .venv/bin/python scripts/tpca_extract.py ./isbell_output/ --all-conditions
-.venv/bin/python scripts/tpca_extract.py ./tbi_output/ --all-conditions
+
+# Spatial ICA (HBI/Kropotov method)
+.venv/bin/python scripts/spatial_ica_extract.py ./nencki_output/ --all-conditions
+.venv/bin/python scripts/spatial_ica_extract.py ./isbell_output/ --all-conditions
 ```
 
-Runs temporal PCA with Promax rotation on the saved evoked waveforms. Updates per-subject JSONs with factor scores. Generates loading plots, scree plots, and topography reports.
+Both decomposition methods run on the same saved evoked waveforms and write per-subject scores back to the JSONs. Running both lets us compare which gives better normative distributions.
 
 ### Step 5: Build normative database
 
@@ -172,8 +189,11 @@ For each `(age_bin, paradigm, condition, channel, component, metric)` cell:
 - 50% fractional area latency (primary), peak latency (secondary)
 - Single-channel and ROI-average measurements
 
-**tPCA metrics:**
-- Factor scores per component (cleanly separated)
+**tPCA metrics (Dien 2010):**
+- Factor scores per component (temporally decomposed)
+
+**Spatial ICA metrics (Kropotov 2009):**
+- IC amplitudes and latencies per component (spatially decomposed)
 
 **ARCparam metrics:**
 - TCI, GFP recovery time, gamma cascade parameters (n, tau, duration)

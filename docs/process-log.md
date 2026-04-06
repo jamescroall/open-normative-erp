@@ -2,6 +2,8 @@
 
 This is a living document tracking the development process, decisions made, lessons learned, and issues encountered while building the open normative ERP database. It follows the same pattern as open-normative-eeg's `validation-journey.md`.
 
+**This is an open learning project.** We're building and comparing multiple extraction approaches (window-based, temporal PCA, spatial ICA, ARCparam) on the same CC0 data to determine what works best for clinical normative databases. Commercial systems (NeuroGuide, HBI/WinEEG) keep their methodology proprietary. We keep everything open — the data, the code, the decisions, the mistakes, and the lessons learned — so the field can benefit.
+
 ---
 
 ## Project Inception — 2026-04-05
@@ -332,8 +334,68 @@ Upgraded from simple peak-picking to a three-tier extraction approach, following
 | scripts/tpca_extract.py | Done | Temporal PCA with Promax rotation, factor identification |
 | scripts/build_norms.py | Done | NormCell builder, multi-dataset merge, picks up window + tPCA + ARCparam |
 | scripts/condition_classifier.py | Done | Generalized from tbi_classifier.py |
+| scripts/spatial_ica_extract.py | Done | HBI/Kropotov method, FastICA on grand average |
 | scripts/analyze_tbi.py | Superseded | Use analyze_erp.py instead |
 | scripts/tbi_classifier.py | Superseded | Use condition_classifier.py instead |
+
+### Decision: Spatial ICA Extraction (HBI/Kropotov Method) — 2026-04-06
+
+Added `scripts/spatial_ica_extract.py` implementing the HBI Database approach (Kropotov et al., 2009, 2011):
+- Spatial ICA (FastICA) on the grand-average ERP across all subjects
+- Yields spatially independent source maps (topographies) and time courses
+- Fixed spatial filters applied per-subject to extract IC amplitudes/latencies
+- ICs identified by peak latency, polarity, and topographic distribution
+
+**Why do both tPCA and spatial ICA?** Because nobody has published a systematic comparison on the same data. The academic literature prefers tPCA (Dien 2010, cited 800+ times); the commercial HBI database uses spatial ICA (Kropotov 2009). We implement both so we can compare which gives cleaner normative distributions.
+
+**Key difference:** tPCA decomposes the TIME dimension (temporal factors with spatial loadings). Spatial ICA decomposes the CHANNEL dimension (spatially independent sources with time courses). They capture different aspects of component structure.
+
+### Philosophy: Four-Tier Open Comparison
+
+Our extraction approach is deliberately multi-method:
+
+| Tier | Method | Source | What it captures |
+|------|--------|--------|-----------------|
+| 1 | Window-based | Luck 2014, ERP CORE | Traditional mean amplitude / FAL50 at known sites |
+| 2 | Temporal PCA | Dien 2010, Kayser 2003 | Temporally orthogonal factors (academic standard) |
+| 3 | Spatial ICA | Kropotov 2009, 2011 | Spatially independent sources (HBI commercial standard) |
+| 4 | ARCparam/TCI | Coherence Workstation | Temporal dynamics (novel — GFP recovery, gamma cascade) |
+
+No other normative ERP database compares all four approaches. Commercial databases use one method and don't publish details. We use all four and publish everything.
+
+---
+
+## Lessons Learned (Running Tally)
+
+### Technical
+
+1. **ds003522 .set files have huge DC offsets** — must average re-reference BEFORE ASR/ICA, not after. This caused SVD failures and was the single biggest debugging issue.
+2. **Nencki uses 50 Hz line noise** (Poland), TBI/Isbell use 60 Hz (US) — pipeline must accept `--line-freq`.
+3. **Nencki has duplicate event timestamps** — requires `event_repeated="merge"` in MNE Epochs.
+4. **BrainVision annotations get wrapped** — MNE creates "Stimulus/S  5" from .vhdr files, but events.tsv has raw "S  5". Must match flexibly.
+5. **Isbell ages are grouped** ("18 to 22") not exact — requires midpoint parsing.
+6. **Isbell has ADHD scores** (ASRS + ADHD_binary) — enables condition profiling without HBN DUA.
+7. **Always process from local SSD** — 10-20x faster than NFS.
+8. **Epoch rejection 200 uV** (not 100 uV) — DC offset residuals cause false rejections at lower thresholds.
+9. **asrpy + numpy 2.x produces tons of RuntimeWarnings** — matmul overflow/divide-by-zero. Harmless but noisy. Known upstream issue.
+10. **ICLabel warns about our 0.1-40 Hz filter** — it was trained on 1-100 Hz data. Our ERP filter is correct; ICLabel classification may be slightly less accurate but still useful.
+
+### Methodological
+
+1. **P3b amplitude is NOT a good TBI biomarker** (d=0.22) — despite decades of literature claiming otherwise. GFP recovery (d=0.91) is far better. This validates the ARCparam approach.
+2. **TCI captures acute but not chronic TBI** — the brain regains temporal coherence but with compressed processing cascade (gamma total duration d=0.53). Different ARCparam features capture different recovery phases.
+3. **Mean amplitude is more reliable than peak amplitude** for normative databases — less sensitive to noise, better statistical properties (Luck 2014).
+4. **50% fractional area latency is more reliable than peak latency** — captures the center of mass rather than the noisiest maximum.
+5. **ROI averages are more reliable than single-channel measurements** — reduces individual topographic variation.
+6. **Combined classifier models overfit at small N** — with N=48-56 and 4-7 features, LOO-CV logistic regression overfits. Single-feature models are more honest.
+7. **13/127 Isbell subjects got visualoddball instead of auditoryoddball** — not all subjects completed all tasks. The pipeline handled this gracefully by auto-discovering the available task.
+
+### Process
+
+1. **User explicitly rejected QC stubs** — always implement real logic, not placeholders.
+2. **Checkpoint/resume is essential** — long-running analyses WILL get interrupted. Every script must be resumable.
+3. **Process documentation matters** — this log and the specs are as important as the code for understanding decisions.
+4. **ds005166 was fMRI, not EEG** — always verify dataset modality before planning analysis around it.
 
 ### Core Library
 | Module | Status | Notes |

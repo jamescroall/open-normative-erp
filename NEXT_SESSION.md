@@ -39,13 +39,18 @@ Each has checkpoint/resume — safe to interrupt and restart. ~1-2 min/subject w
 ### Step 2: Run tPCA component extraction (after all subjects processed)
 
 ```bash
-# tPCA on target and deviant conditions (gold standard extraction)
+# Temporal PCA (Dien 2010 — academic standard)
 .venv/bin/python scripts/tpca_extract.py ./nencki_output/ --all-conditions
 .venv/bin/python scripts/tpca_extract.py ./isbell_output/ --all-conditions
 .venv/bin/python scripts/tpca_extract.py ./tbi_output/ --all-conditions
+
+# Spatial ICA (Kropotov 2009 — HBI method)
+.venv/bin/python scripts/spatial_ica_extract.py ./nencki_output/ --all-conditions
+.venv/bin/python scripts/spatial_ica_extract.py ./isbell_output/ --all-conditions
+.venv/bin/python scripts/spatial_ica_extract.py ./tbi_output/ --all-conditions
 ```
 
-This runs temporal PCA with Promax rotation to cleanly separate overlapping components (P3a/P3b). Updates per-subject JSONs with factor scores.
+Both decomposition methods run on the same saved evoked waveforms. tPCA decomposes time (temporal factors), spatial ICA decomposes channels (spatial sources). Running both lets us compare which gives cleaner norms.
 
 ### Step 3: Build normative database (healthy subjects only)
 

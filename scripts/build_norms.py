@@ -248,6 +248,25 @@ def extract_metrics_from_subject(subject_data, paradigm, dataset_name):
                         pass
                     break
 
+        # Spatial ICA metrics: "sica_{component}_{metric}_{condition}"
+        if key.startswith("sica_"):
+            parts = key.split("_")
+            # Pattern: sica_{comp}_{metric}_{condition}
+            # e.g., sica_P3b_peak_amplitude_target
+            if len(parts) >= 4:
+                # Find the condition (last part after known metrics)
+                for met in ["peak_amplitude", "peak_latency", "mean_amplitude", "fal50"]:
+                    prefix = f"sica_"
+                    if f"_{met}_" in key:
+                        idx = key.index(f"_{met}_")
+                        comp = key[5:idx]  # between "sica_" and "_{met}_"
+                        condition = key[idx + len(f"_{met}_"):]
+                        try:
+                            metrics.append((condition, "sICA", f"sICA_{comp}", met, float(value)))
+                        except (ValueError, TypeError):
+                            pass
+                        break
+
         # tPCA factor scores: "tpca_{component}_score_{channel}_{condition}"
         # and "tpca_{component}_score_avg_{condition}"
         if key.startswith("tpca_"):

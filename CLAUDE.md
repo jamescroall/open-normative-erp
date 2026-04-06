@@ -46,7 +46,8 @@ TCI = R² of best-fit model. Subject-level metric, not per-channel.
 ## Key Scripts
 
 - `scripts/analyze_erp.py` — General ERP + ARCparam pipeline. Research-grade component extraction: mean amplitude (primary), 50% fractional area latency, multi-channel ROI, per-channel measurements. Saves evoked waveforms for tPCA.
-- `scripts/tpca_extract.py` — Temporal PCA post-processing (Dien 2010, Kayser & Tenke 2003). Promax oblique rotation, factor identification, per-subject factor scores. Gold standard for normative ERP databases.
+- `scripts/tpca_extract.py` — Temporal PCA post-processing (Dien 2010, Kayser & Tenke 2003). Promax oblique rotation, factor identification, per-subject factor scores.
+- `scripts/spatial_ica_extract.py` — Spatial ICA post-processing (Kropotov 2009, HBI method). FastICA on grand average, spatial templates, per-subject projection.
 - `scripts/build_norms.py` — Builds normative database from analyze_erp.py output. NormCells by (age_bin × paradigm × condition × channel × component × metric). Supports multi-dataset merge. Picks up both window-based and tPCA metrics.
 - `scripts/condition_classifier.py` — LOO-CV classifier comparing ARCparam vs ERP feature sets. Works with any group column.
 - `scripts/analyze_tbi.py` — Original TBI-specific pipeline (superseded by analyze_erp.py)
