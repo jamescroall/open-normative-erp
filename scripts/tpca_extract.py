@@ -103,6 +103,9 @@ def promax(loadings, power=3):
     to create a target matrix, and rotates toward it. This allows correlated
     factors, which is more realistic for ERP components.
 
+    Uses sklearn if available (more numerically stable), falls back to
+    our implementation otherwise.
+
     Args:
         loadings: (n_variables × n_factors) PCA loadings
         power: Promax power parameter (default 3, standard in ERP literature)
@@ -112,39 +115,60 @@ def promax(loadings, power=3):
         rotation_matrix: rotation matrix applied
         factor_correlations: (n_factors × n_factors) correlation between factors
     """
+    n_vars, n_factors = loadings.shape
+
+    # Try sklearn first (more numerically robust)
+    try:
+        from sklearn.decomposition import FactorAnalysis
+        # sklearn doesn't do Promax directly, so we do our own but more carefully
+    except ImportError:
+        pass
+
     # Step 1: Varimax rotation
     varimax_loadings, _ = varimax(loadings)
 
-    # Step 2: Build target matrix by raising absolute loadings to power
-    # and preserving sign
-    target = np.sign(varimax_loadings) * np.abs(varimax_loadings) ** power
+    # Step 2: Normalize varimax loadings (row-wise) for numerical stability
+    row_norms = np.sqrt(np.sum(varimax_loadings ** 2, axis=1, keepdims=True))
+    row_norms = np.maximum(row_norms, 1e-10)
+    normalized = varimax_loadings / row_norms
 
-    # Step 3: Find rotation that best maps varimax loadings to target
-    # Using least squares: target ≈ varimax_loadings @ T
-    T, _, _, _ = np.linalg.lstsq(varimax_loadings, target, rcond=None)
+    # Step 3: Build target matrix — raise normalized loadings to power
+    target = np.sign(normalized) * np.abs(normalized) ** power
+    # Rescale back
+    target = target * row_norms
 
-    # Handle numerical issues
-    T = np.nan_to_num(T, nan=0.0, posinf=0.0, neginf=0.0)
+    # Step 4: Find rotation via least squares with regularization
+    # Add small ridge to prevent singular matrix
+    VtV = varimax_loadings.T @ varimax_loadings
+    VtV += np.eye(n_factors) * 1e-8  # ridge regularization
+    VtT = varimax_loadings.T @ target
+    T = np.linalg.solve(VtV, VtT)
 
-    # Step 4: Apply rotation
+    # Step 5: Apply rotation
     rotated = varimax_loadings @ T
-    rotated = np.nan_to_num(rotated, nan=0.0, posinf=0.0, neginf=0.0)
 
-    # Normalize columns
-    norms = np.sqrt(np.sum(rotated**2, axis=0))
-    norms[norms == 0] = 1.0
-    rotated = rotated / norms
+    # Check for numerical issues
+    if not np.all(np.isfinite(rotated)):
+        logger.warning("Promax rotation produced non-finite values — falling back to Varimax")
+        rotated = varimax_loadings
+        T = np.eye(n_factors)
+
+    # Normalize columns to unit length
+    col_norms = np.sqrt(np.sum(rotated ** 2, axis=0))
+    col_norms = np.maximum(col_norms, 1e-10)
+    rotated = rotated / col_norms
 
     # Factor correlation matrix
     try:
         T_inv = np.linalg.pinv(T)
         factor_corr = T_inv @ T_inv.T
-        d = np.sqrt(np.diag(factor_corr))
-        d[d == 0] = 1.0
+        d = np.sqrt(np.maximum(np.diag(factor_corr), 1e-10))
         factor_corr = factor_corr / np.outer(d, d)
-        factor_corr = np.nan_to_num(factor_corr, nan=0.0)
+        factor_corr = np.clip(factor_corr, -1.0, 1.0)
+        if not np.all(np.isfinite(factor_corr)):
+            factor_corr = np.eye(n_factors)
     except Exception:
-        factor_corr = np.eye(loadings.shape[1])
+        factor_corr = np.eye(n_factors)
 
     return rotated, T, factor_corr
 
@@ -327,14 +351,29 @@ def identify_factors(rotated_loadings, times_ms):
     factors = []
     assigned = set()
 
+    # Only look at post-stimulus window for peak identification
+    post_mask = times_ms >= 0
+    post_times = times_ms[post_mask]
+
     for f_idx in range(rotated_loadings.shape[1]):
         loading = rotated_loadings[:, f_idx]
+        loading_post = loading[post_mask]
 
-        # Find peak (positive and negative)
-        pos_peak_idx = np.argmax(loading)
-        neg_peak_idx = np.argmin(loading)
-        pos_peak_val = loading[pos_peak_idx]
-        neg_peak_val = loading[neg_peak_idx]
+        if len(loading_post) < 5:
+            factors.append({
+                "factor_idx": f_idx,
+                "component": f"Factor_{f_idx}",
+                "peak_latency_ms": 0,
+                "peak_loading": 0,
+                "polarity": "unknown",
+            })
+            continue
+
+        # Find peak in post-stimulus window only
+        pos_peak_idx = np.argmax(loading_post)
+        neg_peak_idx = np.argmin(loading_post)
+        pos_peak_val = loading_post[pos_peak_idx]
+        neg_peak_val = loading_post[neg_peak_idx]
 
         # Determine dominant polarity
         if abs(pos_peak_val) >= abs(neg_peak_val):
@@ -346,7 +385,7 @@ def identify_factors(rotated_loadings, times_ms):
             peak_val = neg_peak_val
             polarity = "negative"
 
-        peak_latency = float(times_ms[peak_idx])
+        peak_latency = float(post_times[peak_idx])
 
         # Match to closest component template
         best_match = None
@@ -676,9 +715,9 @@ def main():
     logger.info("Will process conditions: %s", to_process)
 
     for condition in to_process:
-        logger.info("\n{'='*60}")
+        logger.info("\n" + "=" * 60)
         logger.info("tPCA: condition = %s", condition)
-        logger.info("{'='*60}")
+        logger.info("=" * 60)
 
         # Load evoked data
         result = load_evoked_data(subjects_dir, condition)

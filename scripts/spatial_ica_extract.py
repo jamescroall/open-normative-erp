@@ -762,9 +762,9 @@ def main():
     logger.info("Will process conditions: %s", to_process)
 
     for condition in to_process:
-        logger.info("\n%s", "=" * 60)
+        logger.info("\n" + "=" * 60)
         logger.info("Spatial ICA: condition = %s", condition)
-        logger.info("%s", "=" * 60)
+        logger.info("=" * 60)
 
         # Load data
         subject_data, ch_names, times_ms = load_evoked_data(subjects_dir, condition)
