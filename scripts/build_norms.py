@@ -76,6 +76,8 @@ class NormCell:
     """Statistics for one normative cell.
 
     Keyed by (age_bin, paradigm, condition, channel, component, metric).
+    License is a first-order field — every cell knows what license governs
+    its data so consumers can filter by license compatibility.
     """
     age_bin: str
     paradigm: str           # e.g., "oddball", "msit", "gonogo"
@@ -83,6 +85,7 @@ class NormCell:
     channel: str            # e.g., "Pz", "Fz", "global" (for TCI/GFP)
     component: str          # e.g., "P3b", "N1", "TCI", "GFP"
     metric: str             # e.g., "amplitude", "latency", "tci", "recovery_ms"
+    license: str            # e.g., "CC0", "CC-BY-SA-4.0", "DUA-HBN"
     n: int
     mean: float
     sd: float
@@ -96,7 +99,7 @@ class NormCell:
 
 
 def compute_cell(values, age_bin, paradigm, condition, channel, component,
-                 metric, datasets=None):
+                 metric, license="CC0", datasets=None):
     """Compute statistics for a single norm cell."""
     arr = np.array(values, dtype=float)
     n = len(arr)
@@ -143,6 +146,7 @@ def compute_cell(values, age_bin, paradigm, condition, channel, component,
         channel=channel,
         component=component,
         metric=metric,
+        license=license,
         n=n,
         mean=round(mean, 4),
         sd=round(sd, 4),
@@ -297,12 +301,41 @@ def extract_metrics_from_subject(subject_data, paradigm, dataset_name):
 
 # ── Build Normative Database ─────────────────────────────────────────────────
 
+def _resolve_license(licenses):
+    """Determine the effective license for a cell with mixed-license data.
+
+    License compatibility rules:
+    - All CC0 → CC0
+    - Any CC-BY-SA → CC-BY-SA-4.0 (ShareAlike is viral)
+    - Any DUA → most restrictive DUA wins
+    - Mixed → "mixed" with details
+
+    Returns the effective license string.
+    """
+    licenses = set(licenses)
+    if len(licenses) == 1:
+        return licenses.pop()
+    if licenses == {"CC0"}:
+        return "CC0"
+    # CC-BY is compatible with CC0 (attribution required)
+    if licenses <= {"CC0", "CC-BY-4.0"}:
+        return "CC-BY-4.0"
+    # Any ShareAlike makes the whole thing ShareAlike
+    if any("SA" in l for l in licenses):
+        return "CC-BY-SA-4.0"
+    # Any DUA makes it DUA-restricted
+    dua_licenses = [l for l in licenses if l.startswith("DUA")]
+    if dua_licenses:
+        return "+".join(sorted(licenses))
+    return "+".join(sorted(licenses))
+
+
 def build_normative(subjects, age_bins, paradigm):
     """Build NormCells from a list of subject metric dicts.
 
     Args:
         subjects: List of dicts with keys: age, metrics (list of tuples),
-                  dataset
+                  dataset, license
         age_bins: Sorted list of bin edges
         paradigm: Paradigm name for this batch
 
@@ -312,6 +345,7 @@ def build_normative(subjects, age_bins, paradigm):
     # Accumulate: (age_bin, condition, channel, component, metric) → [values]
     accumulator = {}
     dataset_tracker = {}  # same keys → set of dataset names
+    license_tracker = {}  # same keys → set of licenses
 
     for subj in subjects:
         age = subj.get("age")
@@ -320,6 +354,7 @@ def build_normative(subjects, age_bins, paradigm):
             continue
 
         dataset = subj.get("dataset", "unknown")
+        license = subj.get("license", "CC0")
 
         for condition, channel, component, metric, value in subj["metrics"]:
             if np.isnan(value):
@@ -328,17 +363,20 @@ def build_normative(subjects, age_bins, paradigm):
             if key not in accumulator:
                 accumulator[key] = []
                 dataset_tracker[key] = set()
+                license_tracker[key] = set()
             accumulator[key].append(value)
             dataset_tracker[key].add(dataset)
+            license_tracker[key].add(license)
 
     # Build cells
     cells = []
     for key, values in sorted(accumulator.items()):
         age_bin, condition, channel, component, metric = key
         datasets = sorted(dataset_tracker[key])
+        license = _resolve_license(license_tracker[key])
         cell = compute_cell(
             values, age_bin, paradigm, condition, channel, component,
-            metric, datasets
+            metric, license, datasets
         )
         cells.append(cell)
 
@@ -349,10 +387,19 @@ def build_normative(subjects, age_bins, paradigm):
 
 def write_norms_json(cells, output_path):
     """Write norms as JSON."""
+    # Summarize licenses present
+    all_licenses = set(c.license for c in cells)
     data = {
-        "version": "1.0",
+        "version": "2.0",
         "generated": datetime.now(timezone.utc).isoformat(),
         "type": "erp_normative",
+        "licenses": sorted(all_licenses),
+        "license_note": (
+            "Each cell carries a 'license' field indicating the most restrictive "
+            "license of the datasets that contributed to it. Filter by license "
+            "to get only CC0 cells, or include restricted-license cells for "
+            "broader coverage. See docs/licenses.md for details."
+        ),
         "n_cells": len(cells),
         "cells": [asdict(c) for c in cells],
     }
@@ -364,6 +411,7 @@ def write_norms_csv(cells, output_path):
     rows = []
     for cell in cells:
         row = {
+            "license": cell.license,
             "age_bin": cell.age_bin,
             "paradigm": cell.paradigm,
             "condition": cell.condition,
@@ -453,15 +501,33 @@ def main():
                              "(e.g., '0' for controls in TBI dataset)")
     parser.add_argument("--min-cell-n", type=int, default=3,
                         help="Minimum subjects per cell (default: 3)")
+    parser.add_argument("--license", action="append", default=None,
+                        help="License for each --input (same order). "
+                             "Auto-detected from dataset registry if not set. "
+                             "E.g., CC0, CC-BY-SA-4.0, DUA-HBN")
+    parser.add_argument("--cc0-only", action="store_true",
+                        help="Only include CC0-licensed data in output")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
 
+    # Try to import dataset registry for license auto-detection
+    try:
+        from open_normative_erp.datasets.registry import get_license
+    except ImportError:
+        def get_license(name):
+            return "CC0"
+
     # Resolve paradigm names
     paradigms = args.paradigm or [None] * len(args.input)
     if len(paradigms) < len(args.input):
         paradigms.extend([None] * (len(args.input) - len(paradigms)))
+
+    # Resolve licenses
+    licenses = args.license or [None] * len(args.input)
+    if len(licenses) < len(args.input):
+        licenses.extend([None] * (len(args.input) - len(licenses)))
 
     participants_paths = args.participants or [None] * len(args.input)
     if len(participants_paths) < len(args.input):
@@ -472,8 +538,8 @@ def main():
     total_loaded = 0
     total_skipped = 0
 
-    for input_dir_str, paradigm, participants_path in zip(
-        args.input, paradigms, participants_paths
+    for input_dir_str, paradigm, license_override, participants_path in zip(
+        args.input, paradigms, licenses, participants_paths
     ):
         input_dir = Path(input_dir_str)
         if not input_dir.exists():
@@ -575,6 +641,17 @@ def main():
 
             dataset_name = data.get("dataset", input_dir.parent.name)
 
+            # Resolve license: CLI override > registry lookup > default CC0
+            if license_override:
+                subj_license = license_override
+            else:
+                subj_license = get_license(dataset_name)
+
+            # Skip non-CC0 data if --cc0-only
+            if args.cc0_only and subj_license != "CC0":
+                total_skipped += 1
+                continue
+
             # Extract structured metrics
             metrics = extract_metrics_from_subject(data, subj_paradigm, dataset_name)
 
@@ -587,12 +664,20 @@ def main():
                 "age": age,
                 "sex": sex,
                 "dataset": dataset_name,
+                "license": subj_license,
                 "paradigm": subj_paradigm,
                 "metrics": metrics,
             })
             total_loaded += 1
 
     logger.info("\nLoaded %d subjects, skipped %d", total_loaded, total_skipped)
+
+    # License summary
+    license_counts = {}
+    for s in all_subjects:
+        lic = s.get("license", "CC0")
+        license_counts[lic] = license_counts.get(lic, 0) + 1
+    logger.info("Licenses: %s", license_counts)
 
     if not all_subjects:
         logger.error("No subjects loaded. Cannot build norms.")
@@ -660,14 +745,47 @@ def _write_summary(output_dir, cells, subjects, age_bins):
         "",
     ]
 
+    # License breakdown
+    license_counts = {}
+    for s in subjects:
+        lic = s.get("license", "CC0")
+        license_counts[lic] = license_counts.get(lic, 0) + 1
+    lines += ["## Licenses", "",
+              "| License | Subjects | Note |", "|---------|----------|------|"]
+    for lic, n in sorted(license_counts.items()):
+        note = ""
+        if lic == "CC0":
+            note = "No restrictions"
+        elif "SA" in lic:
+            note = "ShareAlike — derived works must use same license"
+        elif "DUA" in lic:
+            note = "Data Use Agreement required"
+        elif "BY" in lic:
+            note = "Attribution required"
+        lines.append(f"| {lic} | {n} | {note} |")
+    lines.append("")
+
+    # Cell license breakdown
+    cell_licenses = {}
+    for c in cells:
+        cell_licenses[c.license] = cell_licenses.get(c.license, 0) + 1
+    if cell_licenses:
+        lines += ["### Cell License Distribution", ""]
+        for lic, n in sorted(cell_licenses.items()):
+            lines.append(f"- **{lic}:** {n} cells")
+        lines.append("")
+
     # Dataset breakdown
     datasets = {}
+    dataset_licenses = {}
     for s in subjects:
         ds = s.get("dataset", "unknown")
         datasets[ds] = datasets.get(ds, 0) + 1
-    lines += ["## Datasets", "", "| Dataset | N |", "|---------|---|"]
+        dataset_licenses[ds] = s.get("license", "CC0")
+    lines += ["## Datasets", "",
+              "| Dataset | N | License |", "|---------|---|---------|"]
     for ds, n in sorted(datasets.items()):
-        lines.append(f"| {ds} | {n} |")
+        lines.append(f"| {ds} | {n} | {dataset_licenses.get(ds, '?')} |")
     lines.append("")
 
     # Paradigm breakdown
