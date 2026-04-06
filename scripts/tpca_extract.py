@@ -644,14 +644,16 @@ def main():
         sys.exit(1)
 
     # Discover available conditions from evoked data keys
+    # Check multiple files in case some are from older runs without evoked data
     conditions = set()
-    for jf in subjects_dir.glob("*.json"):
+    for jf in sorted(subjects_dir.glob("*.json"))[:10]:
         data = json.loads(jf.read_text())
         for key in data:
             if key.startswith("_evoked_data_"):
                 cond = key[len("_evoked_data_"):]
                 conditions.add(cond)
-        break  # just need one file
+        if conditions:
+            break
 
     if not conditions:
         logger.error("No evoked waveform data found. Run analyze_erp.py first.")
