@@ -233,33 +233,44 @@ def load_results(analysis_dir, data_dir, group_col=None, extract_slopes=True):
 
 # ── Auto-discover Feature Sets ──────────────────────────────────────────────
 
-def discover_feature_sets(df):
+def discover_feature_sets(df, condition=None):
     """Auto-discover available feature sets from column names.
+
+    Args:
+        df: DataFrame with all metric columns
+        condition: If specified, only use columns ending with this condition
+                   suffix (e.g., "S200", "target", "standard")
 
     Returns dict of {name: [column_list]} for classification.
     """
+    def _filter(cols):
+        """Filter columns to match condition suffix if specified."""
+        if condition is None:
+            return cols
+        return [c for c in cols if c.endswith(f"_{condition}")]
+
     # Find condition suffixes (e.g., "standard", "target", "S200")
-    tci_cols = [c for c in df.columns if c.startswith("tci_tci_") and df[c].notna().sum() >= 5]
+    tci_cols = _filter([c for c in df.columns if c.startswith("tci_tci_") and df[c].notna().sum() >= 5])
     # Prefer mean_amplitude (research-grade), fall back to peak_amplitude or amplitude (legacy)
-    p3b_cols = [c for c in df.columns if c.startswith("P3b_mean_amplitude_") and df[c].notna().sum() >= 5]
+    p3b_cols = _filter([c for c in df.columns if c.startswith("P3b_mean_amplitude_") and not "_avg_" in c and df[c].notna().sum() >= 5])
     if not p3b_cols:
-        p3b_cols = [c for c in df.columns if c.startswith("P3b_peak_amplitude_") and df[c].notna().sum() >= 5]
+        p3b_cols = _filter([c for c in df.columns if c.startswith("P3b_peak_amplitude_") and not "_avg_" in c and df[c].notna().sum() >= 5])
     if not p3b_cols:
-        p3b_cols = [c for c in df.columns if c.startswith("P3b_amplitude_") and df[c].notna().sum() >= 5]
-    gfp_cols = [c for c in df.columns if "gfp_recovery_ms_" in c and df[c].notna().sum() >= 5]
-    gamma_dur_cols = [c for c in df.columns if "gamma_total_duration_s_" in c and df[c].notna().sum() >= 5]
-    arc_amp_cols = [c for c in df.columns if "arc_amplitude_uv_" in c and df[c].notna().sum() >= 5]
-    p3b_lat_cols = [c for c in df.columns if c.startswith("P3b_fal50_") and not c.startswith("P3b_fal50_avg") and df[c].notna().sum() >= 5]
+        p3b_cols = _filter([c for c in df.columns if c.startswith("P3b_amplitude_") and df[c].notna().sum() >= 5])
+    gfp_cols = _filter([c for c in df.columns if "gfp_recovery_ms_" in c and df[c].notna().sum() >= 5])
+    gamma_dur_cols = _filter([c for c in df.columns if "gamma_total_duration_s_" in c and df[c].notna().sum() >= 5])
+    arc_amp_cols = _filter([c for c in df.columns if "arc_amplitude_uv_" in c and df[c].notna().sum() >= 5])
+    p3b_lat_cols = _filter([c for c in df.columns if c.startswith("P3b_fal50_") and "_avg_" not in c and df[c].notna().sum() >= 5])
     if not p3b_lat_cols:
-        p3b_lat_cols = [c for c in df.columns if c.startswith("P3b_peak_latency_") and df[c].notna().sum() >= 5]
+        p3b_lat_cols = _filter([c for c in df.columns if c.startswith("P3b_peak_latency_") and df[c].notna().sum() >= 5])
     if not p3b_lat_cols:
-        p3b_lat_cols = [c for c in df.columns if c.startswith("P3b_latency_") and df[c].notna().sum() >= 5]
-    p3a_cols = [c for c in df.columns if c.startswith("P3a_mean_amplitude_") and df[c].notna().sum() >= 5]
+        p3b_lat_cols = _filter([c for c in df.columns if c.startswith("P3b_latency_") and df[c].notna().sum() >= 5])
+    p3a_cols = _filter([c for c in df.columns if c.startswith("P3a_mean_amplitude_") and "_avg_" not in c and df[c].notna().sum() >= 5])
     if not p3a_cols:
-        p3a_cols = [c for c in df.columns if c.startswith("P3a_amplitude_") and df[c].notna().sum() >= 5]
-    n2_cols = [c for c in df.columns if c.startswith("N2_mean_amplitude_") and df[c].notna().sum() >= 5]
+        p3a_cols = _filter([c for c in df.columns if c.startswith("P3a_amplitude_") and df[c].notna().sum() >= 5])
+    n2_cols = _filter([c for c in df.columns if c.startswith("N2_mean_amplitude_") and "_avg_" not in c and df[c].notna().sum() >= 5])
     if not n2_cols:
-        n2_cols = [c for c in df.columns if c.startswith("N2_amplitude_") and df[c].notna().sum() >= 5]
+        n2_cols = _filter([c for c in df.columns if c.startswith("N2_amplitude_") and df[c].notna().sum() >= 5])
 
     feature_sets = {}
 
@@ -317,7 +328,7 @@ def discover_feature_sets(df):
 
 # ── Classification ──────────────────────────────────────────────────────────
 
-def run_classifiers(df, output_dir, reference_group=None):
+def run_classifiers(df, output_dir, reference_group=None, condition=None):
     """Run LOO-CV classifiers comparing feature sets."""
     try:
         from sklearn.linear_model import LogisticRegression
@@ -368,8 +379,10 @@ def run_classifiers(df, output_dir, reference_group=None):
             group_names[g] = gs
 
     # Discover features
-    feature_sets = discover_feature_sets(df)
+    feature_sets = discover_feature_sets(df, condition=condition)
     logger.info("Feature sets discovered: %s", list(feature_sets.keys()))
+    if condition:
+        logger.info("Condition filter: %s", condition)
 
     if not feature_sets:
         logger.error("No feature sets could be constructed from available columns")
@@ -659,6 +672,10 @@ def main():
                         help="Reference group label (auto-detect if not set)")
     parser.add_argument("--skip-slope", action="store_true",
                         help="Skip spectral slope extraction")
+    parser.add_argument("--condition", type=str, default=None,
+                        help="Condition suffix to use for features "
+                             "(e.g., 'S200', 'target', 'standard'). "
+                             "Auto-selects first available if not set.")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -701,7 +718,8 @@ def main():
             logger.info("  %s: r=%.3f, p=%.4f%s", ac["metric"], ac["r"], ac["p"], flag)
 
     # Classification
-    results, results_df = run_classifiers(df, args.output, reference_group=ref)
+    results, results_df = run_classifiers(df, args.output, reference_group=ref,
+                                          condition=args.condition)
 
     # Report
     generate_report(args.output, df, results_df, age_confound, ref)
