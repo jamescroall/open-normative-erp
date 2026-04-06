@@ -74,6 +74,36 @@ Novel metrics from Coherence Workstation, not found in any other normative datab
 - **Arc natural frequency** — estimated resonant frequency from autocorrelation of fitted impulse response
 - **Model selection** — which model shape fits best (selected by AIC)
 
+## How This Compares to Commercial Systems
+
+Clinical ERP normative databases exist (WinEEG/HBI, NeuroGuide, BrainDx) but are proprietary, use a single extraction method, and don't publish their methodology. Here's how we differ:
+
+| | WinEEG/HBI (Kropotov) | NeuroGuide (Thatcher) | This project |
+|--|----------------------|----------------------|-------------|
+| **Component detection** | Fixed spatial ICA filters from normative grand average | Peak picking in fixed windows | 4 methods: window-based, tPCA, spatial ICA, ARCparam |
+| **Per-patient adaptation** | None — rigid projection onto normative templates | None — fixed windows | Window + ARCparam adapt; sICA projection available for comparison |
+| **Paradigm** | VCPT (visual GO/NOGO) only | Oddball only | Any ERP paradigm (oddball, flanker, go/nogo, etc.) |
+| **Novel metrics** | None | None | TCI, GFP recovery, gamma cascade (d=0.91 for TBI) |
+| **Methodology published?** | Partially (Kropotov 2011) | No | Fully open — code, data, and decisions |
+| **Data** | Proprietary (~600 subjects) | Proprietary | CC0 open data (212 subjects, 1,070 planned) |
+| **Reproducible?** | No | No | Yes — anyone can regenerate from source |
+| **License** | Commercial ($$$) | Commercial ($$$) | Apache-2.0 (code), CC0 (data/norms) |
+
+### Why Multiple Extraction Methods Matter
+
+WinEEG's approach has a fundamental weakness: it projects every patient onto **fixed spatial filters** derived from healthy normative data. If a patient's brain generates components with a different spatial distribution (due to TBI, developmental disorder, or atypical anatomy), the projection suppresses exactly the pathological signals you're trying to detect. You're measuring "how normative does this look" rather than objectively measuring the component.
+
+We avoid this by running four complementary methods:
+
+1. **Window-based** — measures whatever is in the time window at each channel. No spatial assumptions. Works even with unusual topography.
+2. **tPCA** — decomposes time, not space. Separates overlapping components temporally without assuming spatial templates.
+3. **Spatial ICA** — same approach as WinEEG (included for comparison and when topography is expected to be normal). We acknowledge the limitation.
+4. **ARCparam** — operates on GFP (collapsed across all channels). Completely topology-independent. Captures temporal dynamics that all spatial methods miss.
+
+The clinical value of ARCparam is demonstrated on TBI (ds003522): GFP recovery time discriminates mTBI from controls with d=0.91, while P3b amplitude — the metric every commercial system emphasizes — gives d=0.22 (essentially nothing). See [TBI analysis](docs/specs/tbi-arcparam-analysis-spec.md) for full results.
+
+For deeper technical comparison, see [docs/comparison.md](docs/comparison.md).
+
 ## Datasets
 
 All CC0 licensed from OpenNeuro:
