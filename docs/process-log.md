@@ -219,7 +219,7 @@ mTBI has zero alpha fits (controls have 3). Minor but interesting — mTBI never
 |---------|--------|-------|
 | Nencki (ds004621) | Not downloaded | Need to re-download |
 | Isbell (ds006018) | Not downloaded | Need to re-download |
-| TBI (ds003522) | Downloaded | Local at ~/Data/ERP/tbi/, also on NFS at /Volumes/dev/Data/ERP/tbi/ |
+| TBI (ds003522) | Downloaded | Local at ~/Data/ERP/tbi/, also on NFS at ~/Data/ERP/tbi/ |
 
 ### QC
 | Dataset | Status | Notes |
@@ -238,6 +238,102 @@ mTBI has zero alpha fits (controls have 3). Minor but interesting — mTBI never
 | Resting-state spectral slope | Not started | Data available in ds003522 |
 | Age-controlled analysis | Not started | |
 | CW integration | Not started | |
+
+---
+
+## Generalized Pipeline — 2026-04-05
+
+### Decision: analyze_erp.py replaces per-dataset analysis scripts
+
+Refactored `analyze_tbi.py` into `scripts/analyze_erp.py` — a dataset-agnostic pipeline that processes any BIDS ERP dataset. Key generalizations:
+
+- **`--task`** flag (auto-discovers tasks if not specified)
+- **`--line-freq`** flag (50 Hz for Nencki/Poland, 60 Hz for US datasets)
+- **`--session`** flag (supports zero-padded and unpadded session names)
+- **Auto event role discovery** from BIDS `events.tsv` — assigns standard/target/deviant by frequency
+- **Flexible MNE annotation mapping** — handles BrainVision "Stimulus/S  5" and EEGLAB "S200" formats
+- **`event_repeated="merge"`** — handles duplicate timestamps (Nencki had this issue)
+- **Distribution plots** for normative datasets (when no group column exists)
+
+**Tested on:**
+- TBI (ds003522): `.set` files, sessions, group analysis — both subjects succeeded, TCI=0.72/0.78
+- Nencki (ds004621): `.vhdr` files, no sessions, normative mode — both subjects succeeded, TCI=0.96/0.88, correct role mapping (S5→standard, S6→target, S7→deviant)
+
+### Decision: build_norms.py for normative database
+
+Created `scripts/build_norms.py` following the open-normative-eeg NormCell pattern:
+- NormCells keyed by (age_bin × paradigm × condition × channel × component × metric)
+- Includes TCI, GFP recovery, gamma cascade params alongside traditional N1/P2/N2/P3a/P3b
+- Handles grouped ages (Isbell uses "18 to 22" format → midpoint 20.0)
+- `--control-group` flag to filter healthy controls from clinical datasets
+- Supports merging multiple datasets (`--input` can be specified multiple times)
+- Outputs: `norms.json`, `norms.csv`, `subjects_flat.csv`, `summary.md`
+
+### Decision: condition_classifier.py replaces tbi_classifier.py
+
+Generalized from `tbi_classifier.py` — works with any group column:
+- Auto-discovers group column from participants.tsv
+- Auto-discovers available feature sets from analyze_erp.py output column names
+- Runs binary classification for reference vs each other group
+- Same LOO-CV logistic regression with ROC curves
+
+### Lesson: Isbell Age Data
+
+Isbell (ds006018) uses grouped ages ("18 to 22", "23 to 26", "27 to 30") not exact ages. Distribution: 92 subjects 18-22, 24 subjects 23-26, 11 subjects 27-30. Mostly young adults (college sample). `build_norms.py` converts to midpoints.
+
+### Lesson: Isbell ADHD Data
+
+Isbell participants.tsv includes ASRS (Adult ADHD Self-Report Scale) items and `ADHD_binary` column. This enables dimensional ADHD analysis within a healthy normative sample — useful for Phase 1 condition profiling without needing HBN DUA.
+
+### Data Locations
+
+All three datasets confirmed on external SSD:
+- Nencki: `~/Data/ERP/nencki/` (42 subjects)
+- Isbell: `~/Data/ERP/isbell/` (127 subjects, task: `auditoryoddball`)
+- TBI: `~/Data/ERP/tbi/` (96 subjects, task: `ThreeStimAuditoryOddball`)
+
+Also on NFS (slower): `~/Data/ERP/nencki/`, `~/Data/ERP/tbi/`
+
+### Decision: Research-Grade Component Extraction — 2026-04-06
+
+Upgraded from simple peak-picking to a three-tier extraction approach, following the ERP methods literature:
+
+**Tier 1 — Window-based (Luck 2014):**
+- Mean amplitude in window as primary metric (not peak — peak is biased by noise)
+- 50% fractional area latency (more stable than peak latency, captures center of mass)
+- Measurement at ALL relevant channels per component (5 channels), not just one
+- ROI average across channels as the primary norm metric
+
+**Tier 2 — Temporal PCA (Dien 2010, Kayser & Tenke 2003):**
+- PCA on covariance matrix of evoked responses across all subjects
+- Promax oblique rotation (allows correlated factors)
+- Auto-identifies factors as ERP components by peak latency and polarity
+- Per-subject factor scores — the cleanest separation of overlapping components
+- This is what the HBI Database uses; puts us above NeuroGuide's approach
+
+**Tier 3 — ARCparam/TCI (novel):**
+- Not found in any other normative database
+- TCI, GFP recovery, gamma cascade parameters
+
+**Rationale:** Most commercial normative ERP databases (NeuroGuide, BrainDx) use simple peak-picking with fixed windows — the weakest approach. The HBI Database uses tPCA, which is the current gold standard. We implement all three tiers: window-based for simplicity/compatibility, tPCA for clean separation, and ARCparam as our novel contribution.
+
+**References:**
+- Luck (2014) "An Introduction to the Event-Related Potential Technique" ch. 9-10
+- Kappenman & Luck (2010) on electrode impedance and data quality
+- Dien (2010) "The ERP PCA Toolkit"
+- Kayser & Tenke (2003) CSD-based tPCA methodology
+- Kiesel et al. (2008) fractional area latency measurement
+
+### Scripts Status
+
+| Script | Status | Notes |
+|--------|--------|-------|
+| scripts/analyze_erp.py | Done | Research-grade extraction, saves evoked waveforms for tPCA |
+| scripts/tpca_extract.py | Done | Temporal PCA with Promax rotation, factor identification |
+| scripts/build_norms.py | Done | NormCell builder, multi-dataset merge, picks up window + tPCA + ARCparam |
+| scripts/condition_classifier.py | Done | Generalized from tbi_classifier.py |
+| scripts/analyze_tbi.py | Superseded | Use analyze_erp.py instead |
+| scripts/tbi_classifier.py | Superseded | Use condition_classifier.py instead |
 
 ### Core Library
 | Module | Status | Notes |

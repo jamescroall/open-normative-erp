@@ -1,89 +1,100 @@
 # Next Session Prompt
 
-## Task: Build Normative ERP Database + Continue TBI/Condition Research
+## Task: Process All Datasets + Build Normative ERP Database
 
 Read these specs first to understand the full context:
-- `docs/specs/open-normative-erp-spec.md` — main project spec (pipeline, metrics, normative building)
-- `docs/specs/tbi-arcparam-analysis-spec.md` — TBI results (GFP recovery d=0.91, TCI d=0.57)
-- `docs/specs/cw-tbi-integration-spec.md` — how findings map to CW
+- `docs/specs/open-normative-erp-spec.md` — main project spec
+- `docs/specs/tbi-arcparam-analysis-spec.md` — TBI results (GFP recovery d=0.91)
 - `docs/specs/arcparam-condition-profiling-spec.md` — ADHD/anxiety/depression research plan
 - `docs/process-log.md` — decisions, lessons learned, current status
-- `.claude/plans/goofy-foraging-sunrise.md` — implementation plan for next steps
+- `.claude/plans/goofy-foraging-sunrise.md` — implementation plan
 
-## Data Available (all downloaded locally)
+## What's Done
 
-| Dataset | Location | Subjects | Paradigm | Purpose |
-|---------|----------|----------|----------|---------|
-| Nencki (ds004621) | ~/Data/ERP/nencki/ | 42 | 3-stim oddball + MSIT | Healthy norms |
-| Isbell (ds006018) | ~/Data/ERP/isbell/ | 127 | Aud/vis oddball (ERP CORE) | Healthy norms |
-| TBI (ds003522) | ~/Data/ERP/tbi/ | 96 | 3-stim aud oddball | TBI comparison (session 1 analyzed, ses-02/03 not yet) |
+- `scripts/analyze_erp.py` — generalized ERP + ARCparam pipeline (tested on TBI + Nencki)
+- `scripts/build_norms.py` — normative database builder (NormCells, multi-dataset merge)
+- `scripts/condition_classifier.py` — generalized classifier (any groups, auto feature discovery)
+- All 3 datasets downloaded to `~/Data/ERP/`
 
-## What To Do (in order)
+## What To Do: Run Analysis
 
-### 1. Generalize analyze_tbi.py → scripts/analyze_erp.py
+### Step 1: Process all 3 datasets
 
-The TBI script (`scripts/analyze_tbi.py`) has the complete working pipeline (preprocessing with ASR/ICA, TCI/ARCparam, P3a/P3b/N1/N2 component extraction, GFP recovery, gamma cascade params). Refactor it into a dataset-agnostic `scripts/analyze_erp.py` that accepts CLI args:
-- `--data-dir` — path to BIDS dataset
-- `--task` — task name(s) to look for (auto-discover if not specified)
-- `--session` — which session (or all)
-- `--output` / `--jobs` / `--max-subjects` (same patterns)
-
-Key changes from analyze_tbi.py:
-- Remove hardcoded "ThreeStimAuditoryOddball" — try all tasks or accept `--task`
-- Remove hardcoded event code assumptions — auto-discover from BIDS events.tsv
-- Keep all the preprocessing (filter → avg re-ref → bad channels → ASR → ICA), TCI, component extraction, and GFP code
-- Keep checkpoint/resume pattern
-
-### 2. Process all three datasets with analyze_erp.py
-
-Run QC then analysis on each:
 ```bash
-# Nencki (50 Hz line noise — Poland)
-python scripts/nencki_qc.py ~/Data/ERP/nencki/ -o ./nencki_qc_output -j 4
-python scripts/analyze_erp.py ~/Data/ERP/nencki/ -o ./nencki_output -j 4
+# Nencki (42 subjects, oddball, 50 Hz line noise — Poland)
+.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/nencki/ \
+    -o ./nencki_output --task oddball --line-freq 50 -j 4
 
-# Isbell (60 Hz line noise — US)
-python scripts/isbell_qc.py ~/Data/ERP/isbell/ -o ./isbell_qc_output -j 4
-python scripts/analyze_erp.py ~/Data/ERP/isbell/ -o ./isbell_output -j 4
+# Isbell (127 subjects, auditory oddball, 60 Hz — US)
+.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/isbell/ \
+    -o ./isbell_output --task auditoryoddball --line-freq 60 -j 4
 
-# TBI (already done for session 1, results in ./tbi_analysis_output/)
+# TBI session 1 (96 subjects, 60 Hz — US)
+.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/tbi/ \
+    -o ./tbi_output --session 1 -j 4
 ```
 
-### 3. Build normative ERP database
+Each has checkpoint/resume — safe to interrupt and restart. ~1-2 min/subject with 4 workers.
 
-Create `scripts/build_norms.py` (following open-normative-eeg pattern):
-- Aggregate per-subject metrics from Nencki + Isbell (healthy subjects only)
-- Build NormCells by (age_bin × paradigm × condition × channel × component × metric)
-- Include TCI, GFP recovery, gamma params alongside traditional P3a/P3b/N1/N2
-- Output: norms.json + norms.csv
-- This is what CW will eventually import for clinical comparison
+### Step 2: Run tPCA component extraction (after all subjects processed)
 
-### 4. Continue TBI research
+```bash
+# tPCA on target and deviant conditions (gold standard extraction)
+.venv/bin/python scripts/tpca_extract.py ./nencki_output/ --all-conditions
+.venv/bin/python scripts/tpca_extract.py ./isbell_output/ --all-conditions
+.venv/bin/python scripts/tpca_extract.py ./tbi_output/ --all-conditions
+```
 
-- Download TBI sessions 2 & 3 for longitudinal analysis
-- Generalize `scripts/tbi_classifier.py` → `scripts/condition_classifier.py`
-- Run longitudinal analysis (does TCI/GFP recovery track recovery across sessions?)
+This runs temporal PCA with Promax rotation to cleanly separate overlapping components (P3a/P3b). Updates per-subject JSONs with factor scores.
 
-### 5. HBN condition profiling (when DUA approved)
+### Step 3: Build normative database (healthy subjects only)
 
-- Download HBN-EEG Release 1 (ds005505, 128-ch, ~136 subjects)
-- Run analyze_erp.py on active tasks
-- Merge with diagnostic labels (ADHD, anxiety, depression, ASD)
-- Test: do ARCparam profiles differ across conditions?
+```bash
+# Combine Nencki + Isbell healthy norms
+.venv/bin/python scripts/build_norms.py \
+    --input ./nencki_output/subjects \
+    --input ./isbell_output/subjects \
+    -o ./norms_output
 
-## Critical Technical Notes
+# Optionally add TBI controls
+.venv/bin/python scripts/build_norms.py \
+    --input ./nencki_output/subjects \
+    --input ./isbell_output/subjects \
+    --input ./tbi_output/subjects --control-group 0 \
+    -o ./norms_with_tbi_controls
+```
 
-- **ds003522 .set files have huge DC offsets** → must average re-reference BEFORE ASR/ICA (SVD failure otherwise)
-- **Nencki uses 50 Hz line noise** (Poland), TBI/Isbell use 60 Hz (US) — analyze_erp.py should auto-detect or accept `--line-freq`
-- **Task names vary by dataset**: "ThreeStimAuditoryOddball" (TBI), "oddball"/"msit" (Nencki), unknown (Isbell) — verify actual BIDS task names after download
-- **Epoch rejection: 200 µV** (not 100 µV) works for these datasets
+### Step 4: Run classifier on TBI
+
+```bash
+.venv/bin/python scripts/condition_classifier.py \
+    ./tbi_output/ ~/Data/ERP/tbi/ \
+    -o ./tbi_classifier --skip-slope
+```
+
+### Step 5: ADHD profiling with Isbell (uses ASRS/ADHD_binary from participants.tsv)
+
+```bash
+.venv/bin/python scripts/condition_classifier.py \
+    ./isbell_output/ ~/Data/ERP/isbell/ \
+    -o ./isbell_adhd_classifier --group-col ADHD_binary --skip-slope
+```
+
+## After Analysis Is Complete
+
+1. **TBI sessions 2 & 3** — download and run longitudinal analysis
+2. **HBN-EEG (ds005505)** — download Release 1, get DUA for diagnoses
+3. **CW integration** — add GFP recovery, gamma params, post-concussion phenotype
+4. **Extract library modules** — move preprocessing/TCI/components from scripts to `open_normative_erp/`
+
+## Key Technical Notes
+
+- **Isbell ages are grouped** ("18 to 22") not exact — build_norms.py converts to midpoints
+- **Isbell has ADHD_binary** column — enables condition profiling without HBN DUA
+- **Nencki event codes**: S5=standard, S7=deviant, S6=target, S1=response
+- **Isbell event codes**: S80=standard, S70=target(?), S180=deviant(?)
+- **ds003522 .set files have huge DC offsets** — average re-reference BEFORE ASR/ICA
+- **Nencki uses 50 Hz line noise** (Poland), TBI/Isbell use 60 Hz (US)
+- **Always process from SSD** (`~/Data/ERP/`), not NFS — 10-20x faster
+- **Epoch rejection: 200 µV** (not 100 µV)
 - **P3a and P3b are ALWAYS separate** (never collapsed to "P300")
-- **Always process from local SSD**, not NFS — 10-20x faster
-
-## Key Existing Code to Reuse
-
-- `scripts/analyze_tbi.py` — full working pipeline (the main thing to generalize)
-- `scripts/tbi_classifier.py` — classifier with ROC curves (generalize for any groups)
-- `scripts/tbi_qc.py` — QC pattern with ERP-specific checks (resume, parallel, verdict logic)
-- `/Users/jcroall/git/open-normative-eeg/open_normative/normative.py` — NormCell and build_normative() pattern
-- `/Users/jcroall/git/open-normative-eeg/scripts/build_norms.py` — normative builder pattern

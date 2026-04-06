@@ -1,86 +1,209 @@
 # Open Normative ERP
 
-Open-source normative ERP (Event-Related Potential) database builder with clinical-grade processing pipeline. Sibling project to [open-normative-eeg](https://github.com/jcroall/open-normative-eeg).
+Open-source normative ERP (Event-Related Potential) database with research-grade component extraction, temporal PCA, and novel ARCparam/TCI biomarkers. Sibling project to [open-normative-eeg](https://github.com/jcroall/open-normative-eeg).
 
 ## What This Does
 
-Builds population-level normative distributions for ERP components (N1, P2, N2, P3a, P3b, N450, MMN) from public datasets, then compares individual clinical recordings against those norms using z-scores, FDR correction, and severity labels.
+Builds population-level normative distributions for ERP components from public datasets, using a three-tier extraction approach that goes beyond what commercial normative databases offer:
 
-Includes TCI/ARCparam (Temporal Coherence Index) ported from Coherence Workstation, and the AODEMR clinical staging framework.
+1. **Window-based extraction** (Luck 2014) — mean amplitude, fractional area latency, multi-channel ROI measurement
+2. **Temporal PCA** (Dien 2010, Kayser & Tenke 2003) — Promax-rotated tPCA cleanly separates overlapping components like P3a/P3b
+3. **ARCparam/TCI** (from Coherence Workstation) — novel impulse response metrics that capture temporal dynamics missed by traditional component analysis
+
+Normative cells are keyed by `(age_bin, paradigm, condition, channel, component, metric)` with percentiles, confidence intervals, and prediction intervals.
+
+## Why ARCparam?
+
+Traditional ERP analysis asks "is P3b smaller?" — but P3b amplitude has essentially zero discriminability for TBI (d=0.22 on ds003522, consistent with Cavanagh et al. 2019).
+
+ARCparam asks "how does the brain's overall temporal response unfold?" by fitting impulse response models to the Global Field Power waveform:
+
+| Metric | What it measures | TBI finding |
+|--------|-----------------|-------------|
+| **TCI** | Temporal coherence — how organized is the response? | d=0.57 (acute TBI) |
+| **GFP recovery** | When the response returns to baseline | d=0.91 (p=0.018) |
+| **Gamma cascade** | Number of processing stages and duration | d=0.53 (chronic TBI) |
+
+GFP recovery alone (AUC=0.68) outperformed P3b (AUC=0.49) and all multi-feature models. See [TBI analysis spec](docs/specs/tbi-arcparam-analysis-spec.md) for full results.
+
+## Component Extraction Methods
+
+### Tier 1: Window-based (per-subject, in `analyze_erp.py`)
+
+Following Luck (2014) and Kappenman et al. (2021, ERP CORE) recommendations:
+
+- **Mean amplitude in window** — primary metric for norms (more reliable than peak amplitude across subjects)
+- **50% fractional area latency** — primary latency metric (more stable than peak latency, captures center of mass)
+- **Peak amplitude and latency** — secondary, for compatibility with older norms
+- **Multi-channel measurement** — all relevant channels per component (e.g., Pz, CPz, Cz, P3, P4 for P3b), not just one
+- **ROI average** — cross-channel mean (reduces individual topographic variation and noise)
+
+Components extracted: N1 (80-150ms), P2 (150-250ms), N2 (180-350ms), P3a (200-350ms), P3b (300-500ms). P3a and P3b are always separate — never collapsed into "P300".
+
+### Tier 2: Temporal PCA (post-hoc, in `tpca_extract.py`)
+
+The gold standard for normative ERP databases (used by the HBI Database):
+
+- PCA on the covariance matrix of averaged ERPs across all subjects
+- **Promax oblique rotation** — allows correlated factors (more realistic than orthogonal rotation for ERP components)
+- **Automatic factor identification** — matches factors to ERP components by peak latency and polarity
+- **Per-subject factor scores** — the cleanest possible separation of overlapping components
+
+tPCA solves the problem that P3a and P3b overlap between 300-400ms. Fixed windows mix them; tPCA separates them mathematically based on the actual variance structure in the data.
+
+### Tier 3: ARCparam/TCI (per-subject, in `analyze_erp.py`)
+
+Novel metrics from Coherence Workstation, not found in any other normative database:
+
+- **TCI (Temporal Coherence Index)** — R-squared of best-fit impulse response model (alpha, gamma, or log-normal) to smoothed GFP
+- **GFP recovery time** — when GFP returns to baseline+1SD after 300ms post-stimulus
+- **Gamma cascade parameters** — n (processing stages), tau (time per stage), total duration, peak time
+- **Arc natural frequency** — estimated resonant frequency from autocorrelation of fitted impulse response
+- **Model selection** — which model shape fits best (selected by AIC)
 
 ## Datasets
 
 All CC0 licensed from OpenNeuro:
 
-| Dataset | ID | Subjects | Paradigm | Components |
-|---------|-----|----------|----------|------------|
-| Nencki-Symfonia | [ds004621](https://openneuro.org/datasets/ds004621) | 42 | 3-stim oddball + MSIT+ | N1, N2, P3a, P3b, N450 |
-| Isbell | [ds006018](https://openneuro.org/datasets/ds006018) | 127 | Aud/vis oddball (ERP CORE) | N1, P2, N2, P3b |
-| TBI (UNM) | [ds003522](https://openneuro.org/datasets/ds003522) | 96 | 3-stim aud oddball + rest | N1, P2, N2, P3a, P3b, MMN |
+| Dataset | ID | N | Paradigm | Line Freq | Format |
+|---------|-----|---|----------|-----------|--------|
+| Nencki-Symfonia | [ds004621](https://openneuro.org/datasets/ds004621) | 42 | 3-stim oddball + MSIT | 50 Hz | .vhdr |
+| Isbell (ERP CORE) | [ds006018](https://openneuro.org/datasets/ds006018) | 127 | Auditory oddball | 60 Hz | .vhdr |
+| TBI (UNM) | [ds003522](https://openneuro.org/datasets/ds003522) | 96 | 3-stim auditory oddball | 60 Hz | .set |
+
+Nencki and Isbell provide healthy norms. TBI provides clinical comparison (controls + mTBI + chronic TBI). Isbell also has ADHD symptom scores (ASRS) for dimensional analysis.
 
 ## Installation
 
 ```bash
 python3.10 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[datasets,dev]"
+pip install -e ".[datasets,analysis,dev]"
 ```
 
-## Quick Start
+## Pipeline
 
-### 1. Download Data
+### Step 1: Download data
 
 ```bash
-# Nencki
 python scripts/download_nencki.py ~/Data/ERP/nencki/
-
-# Isbell
 python scripts/download_isbell.py ~/Data/ERP/isbell/
-
-# TBI
 python scripts/download_tbi.py ~/Data/ERP/tbi/
 ```
 
-### 2. Run QC
+### Step 2: QC (optional but recommended)
 
 ```bash
-python scripts/nencki_qc.py ~/Data/ERP/nencki/ -o ./nencki_qc_output -j 4
-python scripts/isbell_qc.py ~/Data/ERP/isbell/ -o ./isbell_qc_output -j 4
-python scripts/tbi_qc.py ~/Data/ERP/tbi/ -o ./tbi_qc_output -j 4
+.venv/bin/python scripts/nencki_qc.py ~/Data/ERP/nencki/ -o ./nencki_qc -j 4
+.venv/bin/python scripts/isbell_qc.py ~/Data/ERP/isbell/ -o ./isbell_qc -j 4
+.venv/bin/python scripts/tbi_qc.py ~/Data/ERP/tbi/ -o ./tbi_qc -j 4
 ```
 
-### 3. Build Norms
+### Step 3: Analyze (preprocessing + component extraction + ARCparam)
 
 ```bash
-python scripts/build_norms.py \
-    --dataset nencki --data-dir ~/Data/ERP/nencki/ \
-    --output ./norms_output/ \
-    -j 4
+# Nencki (50 Hz line noise — Poland)
+.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/nencki/ \
+    -o ./nencki_output --task oddball --line-freq 50 -j 4
+
+# Isbell (60 Hz — US)
+.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/isbell/ \
+    -o ./isbell_output --task auditoryoddball -j 4
+
+# TBI session 1
+.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/tbi/ \
+    -o ./tbi_output --session 1 -j 4
 ```
 
-### 4. Compare a Recording
+Each script has checkpoint/resume — safe to interrupt and restart. Produces per-subject JSONs with all metrics, plus group analysis, figures, and report.
+
+Preprocessing pipeline: bandpass filter (0.1-40 Hz) -> notch filter -> resample (256 Hz) -> average re-reference -> bad channel detection/interpolation -> ASR (cutoff=20) -> ICA (PICARD + ICLabel)
+
+### Step 4: tPCA component extraction (post-processing)
 
 ```bash
-python scripts/compare_recording.py \
-    recording.vhdr \
-    --norms ./norms_output/norms.json \
-    --age 25 \
-    --paradigm oddball_3stim \
-    --condition target
+.venv/bin/python scripts/tpca_extract.py ./nencki_output/ --all-conditions
+.venv/bin/python scripts/tpca_extract.py ./isbell_output/ --all-conditions
+.venv/bin/python scripts/tpca_extract.py ./tbi_output/ --all-conditions
 ```
+
+Runs temporal PCA with Promax rotation on the saved evoked waveforms. Updates per-subject JSONs with factor scores. Generates loading plots, scree plots, and topography reports.
+
+### Step 5: Build normative database
+
+```bash
+# Combine healthy datasets
+.venv/bin/python scripts/build_norms.py \
+    --input ./nencki_output/subjects \
+    --input ./isbell_output/subjects \
+    -o ./norms_output
+
+# Optionally add TBI controls
+.venv/bin/python scripts/build_norms.py \
+    --input ./nencki_output/subjects \
+    --input ./isbell_output/subjects \
+    --input ./tbi_output/subjects --control-group 0 \
+    -o ./norms_with_tbi_controls
+```
+
+Outputs: `norms.json` (full database), `norms.csv` (flat), `subjects_flat.csv` (per-subject), `summary.md`.
+
+### Step 6: Classification (for clinical datasets)
+
+```bash
+# TBI: control vs mTBI vs chronic
+.venv/bin/python scripts/condition_classifier.py \
+    ./tbi_output/ ~/Data/ERP/tbi/ -o ./tbi_classifier --skip-slope
+
+# ADHD dimensional analysis (Isbell has ASRS scores)
+.venv/bin/python scripts/condition_classifier.py \
+    ./isbell_output/ ~/Data/ERP/isbell/ -o ./isbell_adhd \
+    --group-col ADHD_binary --skip-slope
+```
+
+LOO-CV logistic regression comparing ARCparam vs traditional ERP feature sets. Auto-discovers group columns and available metrics.
+
+## What the Normative Database Contains
+
+For each `(age_bin, paradigm, condition, channel, component, metric)` cell:
+
+**Window-based metrics:**
+- Mean amplitude (primary), peak amplitude (secondary)
+- 50% fractional area latency (primary), peak latency (secondary)
+- Single-channel and ROI-average measurements
+
+**tPCA metrics:**
+- Factor scores per component (cleanly separated)
+
+**ARCparam metrics:**
+- TCI, GFP recovery time, gamma cascade parameters (n, tau, duration)
+- Arc natural frequency, model selection, residual energy
+
+**Normative statistics:**
+- N, mean, SD, percentiles (1/5/10/25/50/75/90/95/99)
+- 95% confidence interval (for the mean)
+- 95% prediction interval (for a new individual)
+- Shapiro-Wilk normality p-value
 
 ## Documentation
 
-- [Specification](docs/specs/open-normative-erp-spec.md) — full technical spec
-- [Datasets](docs/datasets.md) — per-dataset details, event codes, download instructions
+- [Main Specification](docs/specs/open-normative-erp-spec.md) — pipeline architecture, metrics, normative building
+- [TBI Analysis](docs/specs/tbi-arcparam-analysis-spec.md) — ARCparam vs P300 results (GFP recovery d=0.91)
+- [CW Integration](docs/specs/cw-tbi-integration-spec.md) — how findings map to Coherence Workstation
+- [Condition Profiling](docs/specs/arcparam-condition-profiling-spec.md) — ADHD/anxiety/depression research plan
+- [Datasets](docs/datasets.md) — per-dataset details, event codes, known quirks
 - [Process Log](docs/process-log.md) — decisions, lessons learned, status tracking
 
 ## Key Design Decisions
 
-- **P3a and P3b are separate components** — never collapsed into a single "P300"
-- **Filter: 0.1-40 Hz** — lower high-pass than resting EEG (0.5 Hz) to preserve slow ERP components
-- **TCI/ARCparam** — fits impulse response models to GFP, measuring temporal coherence of the brain's response
-- **AODEMR framework** — maps components to clinical processing stages (Arousal → Orientation → Detection → Execution → Monitoring → Reorganization)
+- **P3a and P3b are always separate** — never collapsed into "P300"
+- **Mean amplitude is primary** — more reliable than peak for normative databases (Luck 2014)
+- **tPCA for component separation** — gold standard, cleanly separates overlapping components
+- **ARCparam alongside traditional metrics** — captures temporal dynamics that P300 misses
+- **Filter: 0.1-40 Hz** — preserves slow ERP components (lower high-pass than resting EEG)
+- **Average re-reference before ASR/ICA** — critical for .set files with DC offsets
+- **Epoch rejection: 200 uV** — relaxed threshold for datasets with residual DC offset
+- **AODEMR framework** — clinical staging: Arousal(N1) -> Orientation(P2,MMN) -> Detection(N2,P3a) -> Execution(P3b) -> Monitoring(ERN,Pe) -> Reorganization(N450)
 
 ## License
 

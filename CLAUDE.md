@@ -4,7 +4,7 @@
 
 - `open_normative_erp/` — Core library (parameters, pipeline, preprocessing, epoching, components, gfp, tci, itc, channels, normative, compare, aodemr, datasets/)
 - `open_normative_erp/data/` — Pre-computed assets (component windows)
-- `scripts/` — CLI tools (download_*, *_qc, build_norms, compare_recording, validate_*, visualize_norms)
+- `scripts/` — CLI tools (analyze_erp, tpca_extract, build_norms, condition_classifier, download_*, *_qc)
 - `tests/` — pytest tests
 - `docs/` — Specs, dataset documentation, process log
 
@@ -42,6 +42,22 @@ All CC0 licensed from OpenNeuro:
 Temporal Coherence Index ported from Coherence Workstation (cw_eeg/self_coherence.py).
 Three impulse response models (alpha, gamma, log-normal) fitted to smoothed GFP.
 TCI = R² of best-fit model. Subject-level metric, not per-channel.
+
+## Key Scripts
+
+- `scripts/analyze_erp.py` — General ERP + ARCparam pipeline. Research-grade component extraction: mean amplitude (primary), 50% fractional area latency, multi-channel ROI, per-channel measurements. Saves evoked waveforms for tPCA.
+- `scripts/tpca_extract.py` — Temporal PCA post-processing (Dien 2010, Kayser & Tenke 2003). Promax oblique rotation, factor identification, per-subject factor scores. Gold standard for normative ERP databases.
+- `scripts/build_norms.py` — Builds normative database from analyze_erp.py output. NormCells by (age_bin × paradigm × condition × channel × component × metric). Supports multi-dataset merge. Picks up both window-based and tPCA metrics.
+- `scripts/condition_classifier.py` — LOO-CV classifier comparing ARCparam vs ERP feature sets. Works with any group column.
+- `scripts/analyze_tbi.py` — Original TBI-specific pipeline (superseded by analyze_erp.py)
+- `scripts/tbi_classifier.py` — Original TBI classifier (superseded by condition_classifier.py)
+
+## Data Locations
+
+All datasets on local SSD for performance:
+- `~/Data/ERP/nencki/` — 42 subjects, .vhdr, 50 Hz line noise
+- `~/Data/ERP/isbell/` — 127 subjects, .vhdr, 60 Hz line noise
+- `~/Data/ERP/tbi/` — 96 subjects, .set, 60 Hz line noise
 
 ## AODEMR Framework
 
