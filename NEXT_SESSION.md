@@ -1,105 +1,76 @@
 # Next Session Prompt
 
-## Task: Process All Datasets + Build Normative ERP Database
+## Task: CW Integration + Examine Normative Database
 
-Read these specs first to understand the full context:
-- `docs/specs/open-normative-erp-spec.md` — main project spec
-- `docs/specs/tbi-arcparam-analysis-spec.md` — TBI results (GFP recovery d=0.91)
-- `docs/specs/arcparam-condition-profiling-spec.md` — ADHD/anxiety/depression research plan
-- `docs/process-log.md` — decisions, lessons learned, current status
-- `.claude/plans/goofy-foraging-sunrise.md` — implementation plan
+Read these for context:
+- `docs/process-log.md` — full status, findings, cross-dataset comparison
+- `docs/specs/cw-tbi-integration-spec.md` — how ARCparam findings map to CW
+- `docs/licenses.md` — license architecture (CC0 core + restricted plugins)
+- `README.md` — pipeline overview, four-tier extraction
 
 ## What's Done
 
-- `scripts/analyze_erp.py` — generalized ERP + ARCparam pipeline (tested on TBI + Nencki)
-- `scripts/build_norms.py` — normative database builder (NormCells, multi-dataset merge)
-- `scripts/condition_classifier.py` — generalized classifier (any groups, auto feature discovery)
-- All 3 datasets downloaded to `~/Data/ERP/`
+**Pipeline complete:**
+- `scripts/analyze_erp.py` — 4-tier extraction (window, tPCA, sICA, ARCparam)
+- `scripts/build_norms.py` — license-aware normative builder
+- `scripts/condition_classifier.py` — LOO-CV classifier
+- `scripts/download_dataset.py` — unified downloader, 13 registered datasets
 
-## What To Do: Run Analysis
+**Data processed (all 100% success):**
+- Nencki: 42 subjects → `nencki_output/`
+- Isbell: 127 subjects → `isbell_output/`
+- TBI: 96 subjects → `tbi_output/`
 
-### Step 1: Process all 3 datasets
+**Normative database built:**
+- `norms_output/` — Nencki + Isbell (168 subjects, 1,193 cells)
+- `norms_with_tbi_controls/` — + TBI controls (212 subjects, 4,405 cells)
 
+**TBI classifier replicated:** GFP recovery AUC=0.68, P3b AUC=0.12
+
+## What To Do: CW Integration
+
+### 1. Examine the normative database
+
+Look at `norms_with_tbi_controls/norms.json` and understand the cell structure.
+Key questions:
+- Which metrics have the tightest distributions (lowest CV)?
+- Which age bins have enough coverage for clinical use?
+- How do window-based vs tPCA vs sICA metrics compare in reliability?
+
+### 2. Design CW import format
+
+CW needs to consume `norms.json` for clinical comparison. Design:
+- How CW loads and indexes NormCells
+- How a patient's ERP gets compared against norms (z-score, percentile)
+- How to display results: per-component z-scores, ARCparam profile, condition flags
+- License display — which norms contributed to the comparison
+
+### 3. Map to CW's existing architecture
+
+The CW integration spec (`docs/specs/cw-tbi-integration-spec.md`) outlines:
+- Add GFP recovery to stage 3 output (`cw_eeg/erp.py`)
+- Add gamma params to TCI output (`cw_eeg/self_coherence.py`)
+- Add "Post-Concussion ERP Pattern" phenotype (`cw_eeg/phenotypes.py`)
+- Add "Cannot Hold" flagging to expert notes (`cw_eeg/expert_notes.py`)
+- Update AI prompts for post-concussion guidance (`cw_eeg/ai_prompts.py`)
+
+CW repo is at `../coherence-workstation/`
+
+## Validated Findings to Implement
+
+| Finding | Metric | Effect Size | CW Integration |
+|---------|--------|-------------|---------------|
+| TBI acute detection | GFP recovery <450ms | d=0.91 | Flag in phenotype engine |
+| TBI temporal disorganization | TCI <0.65 | d=0.57 | Flag in "Cannot Hold" |
+| P3b is NOT useful for TBI | P3b amplitude | d=0.12-0.22 | Don't flag P3b for TBI |
+| Age independence | TCI, GFP recovery | r<0.20, ns | No age correction needed |
+| P3b IS age-dependent | P3b amplitude | r=-0.34, p=0.025 | Needs age-normed z-scores |
+
+## Future: More Datasets
+
+7 more CC0 datasets registered and ready to download (1,070 total CC0 subjects):
 ```bash
-# Nencki (42 subjects, oddball, 50 Hz line noise — Poland)
-.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/nencki/ \
-    -o ./nencki_output --task oddball --line-freq 50 -j 4
-
-# Isbell (127 subjects, auditory oddball, 60 Hz — US)
-.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/isbell/ \
-    -o ./isbell_output --task auditoryoddball --line-freq 60 -j 4
-
-# TBI session 1 (96 subjects, 60 Hz — US)
-.venv/bin/python scripts/analyze_erp.py ~/Data/ERP/tbi/ \
-    -o ./tbi_output --session 1 -j 4
+python scripts/download_dataset.py --list
 ```
 
-Each has checkpoint/resume — safe to interrupt and restart. ~1-2 min/subject with 4 workers.
-
-### Step 2: Run tPCA component extraction (after all subjects processed)
-
-```bash
-# Temporal PCA (Dien 2010 — academic standard)
-.venv/bin/python scripts/tpca_extract.py ./nencki_output/ --all-conditions
-.venv/bin/python scripts/tpca_extract.py ./isbell_output/ --all-conditions
-.venv/bin/python scripts/tpca_extract.py ./tbi_output/ --all-conditions
-
-# Spatial ICA (Kropotov 2009 — HBI method)
-.venv/bin/python scripts/spatial_ica_extract.py ./nencki_output/ --all-conditions
-.venv/bin/python scripts/spatial_ica_extract.py ./isbell_output/ --all-conditions
-.venv/bin/python scripts/spatial_ica_extract.py ./tbi_output/ --all-conditions
-```
-
-Both decomposition methods run on the same saved evoked waveforms. tPCA decomposes time (temporal factors), spatial ICA decomposes channels (spatial sources). Running both lets us compare which gives cleaner norms.
-
-### Step 3: Build normative database (healthy subjects only)
-
-```bash
-# Combine Nencki + Isbell healthy norms
-.venv/bin/python scripts/build_norms.py \
-    --input ./nencki_output/subjects \
-    --input ./isbell_output/subjects \
-    -o ./norms_output
-
-# Optionally add TBI controls
-.venv/bin/python scripts/build_norms.py \
-    --input ./nencki_output/subjects \
-    --input ./isbell_output/subjects \
-    --input ./tbi_output/subjects --control-group 0 \
-    -o ./norms_with_tbi_controls
-```
-
-### Step 4: Run classifier on TBI
-
-```bash
-.venv/bin/python scripts/condition_classifier.py \
-    ./tbi_output/ ~/Data/ERP/tbi/ \
-    -o ./tbi_classifier --skip-slope
-```
-
-### Step 5: ADHD profiling with Isbell (uses ASRS/ADHD_binary from participants.tsv)
-
-```bash
-.venv/bin/python scripts/condition_classifier.py \
-    ./isbell_output/ ~/Data/ERP/isbell/ \
-    -o ./isbell_adhd_classifier --group-col ADHD_binary --skip-slope
-```
-
-## After Analysis Is Complete
-
-1. **TBI sessions 2 & 3** — download and run longitudinal analysis
-2. **HBN-EEG (ds005505)** — download Release 1, get DUA for diagnoses
-3. **CW integration** — add GFP recovery, gamma params, post-concussion phenotype
-4. **Extract library modules** — move preprocessing/TCI/components from scripts to `open_normative_erp/`
-
-## Key Technical Notes
-
-- **Isbell ages are grouped** ("18 to 22") not exact — build_norms.py converts to midpoints
-- **Isbell has ADHD_binary** column — enables condition profiling without HBN DUA
-- **Nencki event codes**: S5=standard, S7=deviant, S6=target, S1=response
-- **Isbell event codes**: S80=standard, S70=target(?), S180=deviant(?)
-- **ds003522 .set files have huge DC offsets** — average re-reference BEFORE ASR/ICA
-- **Nencki uses 50 Hz line noise** (Poland), TBI/Isbell use 60 Hz (US)
-- **Always process from SSD** (`~/Data/ERP/`), not NFS — 10-20x faster
-- **Epoch rejection: 200 µV** (not 100 µV)
-- **P3a and P3b are ALWAYS separate** (never collapsed to "P300")
+Priority: Parkinson's (ds003490, ages 48-84) for older adult norms, then PURSUE (ds007056, N=286) for volume.

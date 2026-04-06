@@ -397,6 +397,85 @@ No other normative ERP database compares all four approaches. Commercial databas
 3. **Process documentation matters** — this log and the specs are as important as the code for understanding decisions.
 4. **ds005166 was fMRI, not EEG** — always verify dataset modality before planning analysis around it.
 
+5. **Event role auto-discovery doesn't always work** — TBI's events.tsv had misleading descriptions ("Eyes Open" etc. for oddball event codes). The actual event codes (S200/S201/S202) are what matter. The classifier needs `--condition S200` to pick the right features.
+6. **glob ordering is non-deterministic** — tPCA/sICA condition discovery failed when the first file found was from a stale run without evoked data. Fixed by checking multiple files.
+7. **Isbell is fundamentally different from Nencki/TBI** — passive 2-stim oddball with 31 channels vs active 3-stim oddball with 60+ channels. TCI is 0.62 vs 0.81/0.74, GFP recovery is 353ms vs 532/556ms, P3b is 1.0 vs 6.6/4.9 µV. Should not be combined into the same paradigm-specific norms without careful consideration.
+
+---
+
+## First Normative Database Build — 2026-04-06
+
+### Datasets Processed
+
+| Dataset | N | Paradigm | Success Rate | Time |
+|---------|---|----------|-------------|------|
+| Nencki | 42/42 | 3-stim oddball | 100% | 18.9 min |
+| Isbell | 127/127 | Aud/vis oddball | 100% | 2.9 min |
+| TBI | 96/96 | 3-stim aud oddball | 100% | ~30 min |
+
+### Normative Database
+
+- **Nencki + Isbell**: 1,193 cells, 168 subjects, ages 18-34, all CC0
+- **Nencki + Isbell + TBI controls**: 4,405 cells, 212 subjects, ages 18-55, all CC0
+
+### Cross-Dataset Comparison (Healthy Controls)
+
+| Metric | Nencki (N=42) | Isbell (N=127) | TBI ctrl (N=44) |
+|--------|---------------|----------------|-----------------|
+| TCI | 0.81 ± 0.14 | 0.62 ± 0.18 | 0.74 ± 0.16 |
+| GFP recovery | 532 ± 132ms | 353 ± 87ms | 556 ± 147ms |
+| P3b peak amp | 6.6 ± 3.5 µV | 1.0 ± 0.7 µV | 4.9 ± 2.9 µV |
+
+Isbell shows much lower values — likely due to passive paradigm and fewer channels.
+Nencki and TBI controls are comparable (both active 3-stim oddball).
+
+### TBI Classifier Replication (with research-grade extraction)
+
+Using `--condition S200` (standard tone — where effects were found):
+
+| Feature Set | AUC (ctrl vs mTBI) | Original |
+|-------------|-------------------|----------|
+| **GFP recovery only** | **0.680** | **0.68** |
+| TCI + GFP recovery | 0.643 | — |
+| TCI only | 0.584 | — |
+| P3b only | 0.116 | 0.49 |
+| ERP components | 0.197 | — |
+
+**Key findings:**
+- GFP recovery replicates exactly (AUC=0.68)
+- P3b is even worse with mean amplitude (0.116) than peak amplitude (0.49)
+- TCI and GFP recovery are NOT age-confounded (r=-0.20, r=0.09, ns)
+- P3b IS age-confounded (r=-0.34, p=0.025)
+- Combined models still overfit at N=29-56
+
+### tPCA and Spatial ICA Results
+
+Both decomposition methods ran on all three datasets. Key observations:
+- **Standard condition** decomposed cleanly: P3b (78% var), P3a, SW, N2, N1
+- **Target condition** dominated by late sustained negativity (70% var) — the target response in 3-stim oddball is more complex than P3b alone
+- Factor identification heuristics need tuning but the decompositions are structurally sound
+- Spatial ICA produced reasonable topographies: P3b max@Pz for Nencki, N2 max@Fz for Isbell
+
+### What We Have Now
+
+**Complete pipeline:**
+1. `analyze_erp.py` — preprocessing + 4-tier extraction (window, tPCA, sICA, ARCparam)
+2. `build_norms.py` — license-aware normative builder
+3. `condition_classifier.py` — LOO-CV classifier with condition selection
+4. `download_dataset.py` — unified downloader for 13 registered datasets
+
+**Normative database:** 4,405 cells, 212 subjects, all CC0, ages 18-55
+
+**Validated finding:** GFP recovery (AUC=0.68) outperforms P300 (AUC=0.12-0.49) for TBI detection, replicated with research-grade extraction.
+
+### Next Steps
+
+1. **CW integration** — import norms.json into Coherence Workstation for clinical comparison
+2. **Add more CC0 datasets** — PURSUE (286), Parkinson's (50, ages 48-84), SFARI (136, ages 8-13)
+3. **ADHD profiling** — run classifier on Isbell with ADHD_binary column
+4. **HBN** — get DUA, process as CC-BY-SA plugin
+5. **TBI longitudinal** — download sessions 2 & 3, track recovery
+
 ### Core Library
 | Module | Status | Notes |
 |--------|--------|-------|
