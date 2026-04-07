@@ -239,6 +239,168 @@ ABCD = DatasetInfo(
     plugin="abcd",
 )
 
+# ── Clinical Datasets (Open Access — No Institutional DUA) ──────────────────
+
+TDBRAIN = DatasetInfo(
+    id="TDBRAIN",
+    name="TDBRAIN (Brainclinics)",
+    license="open-DUA",
+    license_url="https://synapse.org/TDBRAIN",
+    n_subjects=1274,
+    paradigms=["rest"],
+    age_range="5-89",
+    channels=26,
+    line_freq=50,
+    country="Netherlands",
+    url="https://synapse.org/TDBRAIN",
+    notes="Largest open psychiatric EEG dataset. 1,274 patients: MDD (426), "
+          "ADHD (271), SMC (119), OCD (75), anxiety, addiction, trauma/stress, "
+          "personality disorders. DSM-5 diagnoses. Resting-state only (no ERP). "
+          "Register on Synapse or ORCID at brainclinics.com/resources. "
+          "No institutional affiliation required.",
+    requires_dua=False,
+    plugin="tdbrain",
+)
+
+ASZED = DatasetInfo(
+    id="ASZED-153",
+    name="ASZED Schizophrenia (Zenodo)",
+    license="CC-BY-4.0",
+    license_url="https://creativecommons.org/licenses/by/4.0/",
+    n_subjects=153,
+    paradigms=["oddball", "mmn", "assr", "rest"],
+    age_range="18-65",
+    channels=16,
+    line_freq=50,
+    country="Nigeria",
+    url="https://zenodo.org/records/14178398",
+    notes="76 schizophrenia patients + 77 healthy controls from two Nigerian "
+          "sites. Has auditory oddball (MMN) — runs through our pipeline. "
+          "CC-BY license (attribution required, no ShareAlike). "
+          "Direct download from Zenodo, no registration needed.",
+    requires_dua=False,
+    plugin="core",
+)
+
+ADHD_CHILDREN_IEEE = DatasetInfo(
+    id="IEEE-ADHD",
+    name="ADHD Children EEG (IEEE)",
+    license="open-access",
+    license_url="https://ieee-dataport.org/open-access/eeg-data-adhd-control-children",
+    n_subjects=121,
+    paradigms=["visual_attention"],
+    age_range="7-12",
+    channels=19,
+    line_freq=50,
+    country="Iran",
+    url="https://ieee-dataport.org/open-access/eeg-data-adhd-control-children",
+    notes="61 ADHD children + 60 healthy controls, ages 7-12. DSM-IV diagnosed "
+          "by psychiatrist. Visual attention task (counting cartoon characters). "
+          "19-channel 10-20 system. Free IEEE account, no institutional affiliation. "
+          "The ADHD test Isbell couldn't provide — real diagnosed kids with active task.",
+    requires_dua=False,
+    plugin="core",
+)
+
+BUTTON_TONE_SZ = DatasetInfo(
+    id="button-tone-sz",
+    name="Button-Tone Schizophrenia (NIMH/Kaggle)",
+    license="open-access",
+    license_url="https://www.kaggle.com/datasets/broach/button-tone-sz",
+    n_subjects=81,
+    paradigms=["sensory_prediction"],
+    age_range="18-65",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://www.kaggle.com/datasets/broach/button-tone-sz",
+    notes="49 schizophrenia + 32 healthy controls. ERP paradigm: button press "
+          "to generate tone, passive listening, button press without tone. "
+          "64 channels + 6 peripheral, 1024 Hz. NIMH-funded (R01MH058262). "
+          "Free Kaggle account, no institutional affiliation.",
+    requires_dua=False,
+    plugin="core",
+)
+
+DEPRESSION_EEG = DatasetInfo(
+    id="ds003478",
+    name="Depression EEG (OpenNeuro)",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=122,
+    paradigms=["rest"],
+    age_range="18-25",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003478",
+    notes="122 college-age participants scored high/low on Beck Depression "
+          "Inventory (BDI), some with clinical interviews. Resting-state "
+          "(eyes open/closed, 6-minute blocks). 64 channels. "
+          "Dimensional depression measure in healthy-ish sample.",
+    requires_dua=False,
+    plugin="core",
+)
+
+AD_FTD = DatasetInfo(
+    id="ds004504",
+    name="Alzheimer's / FTD (OpenNeuro)",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=88,
+    paradigms=["rest"],
+    age_range="55-90",
+    channels=19,
+    line_freq=50,
+    country="Europe",
+    url="https://openneuro.org/datasets/ds004504",
+    notes="36 Alzheimer's + 23 frontotemporal dementia + 29 healthy controls. "
+          "Resting-state, eyes closed. 19-channel 10-20 system. "
+          "Older adult clinical population. CC0.",
+    requires_dua=False,
+    plugin="core",
+)
+
+PSYCHOSIS_FEP = DatasetInfo(
+    id="ds003944",
+    name="First Episode Psychosis (OpenNeuro)",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=60,
+    paradigms=["rest"],
+    age_range="18-45",
+    channels=60,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003944",
+    notes="First-episode psychosis patients + matched controls. Rich clinical "
+          "measures: BPRS, SANS, SAPS, GAF, MATRICS cognitive battery. "
+          "Resting-state EEG. 60 channels, 1000 Hz. CC0.",
+    requires_dua=False,
+    plugin="core",
+)
+
+MOSCOW_SZ = DatasetInfo(
+    id="moscow-sz",
+    name="Moscow Adolescent Schizophrenia",
+    license="open-access",
+    license_url="http://brain.bio.msu.ru/eeg_schizophrenia.htm",
+    n_subjects=84,
+    paradigms=["rest"],
+    age_range="12-18",
+    channels=16,
+    line_freq=50,
+    country="Russia",
+    url="http://brain.bio.msu.ru/eeg_schizophrenia.htm",
+    notes="45 adolescents with schizophrenia symptoms + 39 healthy controls. "
+          "Resting-state. 16 channels, 128 Hz. Psychiatrist-screened. "
+          "Direct download, no registration.",
+    requires_dua=False,
+    plugin="core",
+)
+
+# ── Restricted (Institutional DUA Required) ─────────────────────────────────
+
 BSNIP = DatasetInfo(
     id="B-SNIP",
     name="Bipolar-Schizophrenia Network (B-SNIP)",
@@ -282,7 +444,21 @@ DATASET_REGISTRY = {
     "ds006780": SFARI,
     "mobile_oddball": MOBILE_ODDBALL,
     "ds003620": MOBILE_ODDBALL,
-    # Restricted (plugins)
+    # Clinical (open access — no institutional DUA)
+    "tdbrain": TDBRAIN,
+    "aszed": ASZED,
+    "aszed-153": ASZED,
+    "adhd_children": ADHD_CHILDREN_IEEE,
+    "ieee_adhd": ADHD_CHILDREN_IEEE,
+    "button_tone_sz": BUTTON_TONE_SZ,
+    "depression": DEPRESSION_EEG,
+    "ds003478": DEPRESSION_EEG,
+    "ad_ftd": AD_FTD,
+    "ds004504": AD_FTD,
+    "psychosis": PSYCHOSIS_FEP,
+    "ds003944": PSYCHOSIS_FEP,
+    "moscow_sz": MOSCOW_SZ,
+    # Restricted (institutional DUA required)
     "hbn": HBN,
     "ds005505": HBN,
     "abcd": ABCD,
@@ -311,6 +487,47 @@ def list_cc0_datasets():
     result = []
     for info in DATASET_REGISTRY.values():
         if info.license == "CC0" and info.id not in seen:
+            seen.add(info.id)
+            result.append(info)
+    return result
+
+
+def list_open_datasets():
+    """Return all datasets accessible without institutional DUA.
+
+    Includes CC0, CC-BY, open-access, and open-DUA (individual registration).
+    Excludes datasets requiring institutional signing officials.
+    """
+    seen = set()
+    result = []
+    for info in DATASET_REGISTRY.values():
+        if not info.requires_dua and info.id not in seen:
+            seen.add(info.id)
+            result.append(info)
+    return result
+
+
+def list_clinical_datasets():
+    """Return datasets with clinical diagnoses/groups."""
+    seen = set()
+    result = []
+    clinical_ids = {
+        "ds003522",     # TBI
+        "TDBRAIN",      # MDD, ADHD, OCD, anxiety
+        "ASZED-153",    # Schizophrenia
+        "IEEE-ADHD",    # ADHD children
+        "button-tone-sz",  # Schizophrenia
+        "ds003478",     # Depression
+        "ds004504",     # Alzheimer's, FTD
+        "ds003944",     # First-episode psychosis
+        "moscow-sz",    # Adolescent schizophrenia
+        "ds003490",     # Parkinson's
+        "ds006780",     # ASD (SFARI)
+        "ds005505",     # HBN (ADHD, anxiety, depression, ASD)
+        "B-SNIP",       # Schizophrenia, bipolar
+    }
+    for info in DATASET_REGISTRY.values():
+        if info.id in clinical_ids and info.id not in seen:
             seen.add(info.id)
             result.append(info)
     return result
