@@ -1,17 +1,44 @@
 # CW Normative Overview Tab — Specification
 
-**Version:** 1.0
+**Version:** 1.1
 **Date:** 2026-04-07
 **Status:** Proposal
 
 ## Overview
 
-A new tab in Coherence Workstation's Evoked Responses section that provides an at-a-glance normative comparison of a patient's ERP against population norms. This is the **first tab** a clinician sees when they click Evoked Responses — the clinical summary before drilling into waveforms, stages, or connectivity.
+A new plugin tab in Coherence Workstation's Evoked Responses section that provides an at-a-glance normative comparison of a patient's ERP against population norms. This is the **"Overview" tab** — the first subtab a clinician sees when they click Evoked Responses, before any of the existing subtabs.
 
-Tab order:
+Tab order under Evoked Responses:
 ```
-[Normative Overview] [ERP Waveforms] [ERP Stages] [Time-Frequency] [Task Connectivity]
+[Overview] [ERP Waveforms] [ERP Stages] [Time-Frequency] [Task Connectivity]
 ```
+
+## Implementation Context
+
+This should be built as a **CW plugin**, structured similarly to the existing Normative EEG plugin. The source data and specs live in the sibling repo `../open-normative-erp/`.
+
+### Key Files in open-normative-erp
+
+| File | Purpose | Plugin needs it? |
+|------|---------|-----------------|
+| `../open-normative-erp/norms_with_tbi_controls/norms.json` | Normative database (4,405 cells, 212 subjects, CC0, 2.9 MB) | **Yes — copy into plugin directory** |
+| `../open-normative-erp/norms_with_tbi_controls/norms.csv` | Same data as flat CSV (for inspection) | No (development reference) |
+| `../open-normative-erp/norms_with_tbi_controls/summary.md` | Human-readable coverage summary | No (development reference) |
+| `../open-normative-erp/docs/specs/cw-normative-overview-tab-spec.md` | This spec | Reference |
+| `../open-normative-erp/docs/specs/cw-tbi-integration-spec.md` | How ARCparam maps to CW's five dynamics | Reference for pattern detection |
+| `../open-normative-erp/docs/comparison.md` | Why our approach vs WinEEG/NeuroGuide | Reference for AI prompts |
+| `../open-normative-erp/docs/licenses.md` | License architecture (CC0 core + plugins) | Reference for license display |
+| `../open-normative-erp/open_normative_erp/datasets/registry.py` | Dataset metadata registry | Reference for dataset info display |
+
+### Plugin Setup
+
+Copy the normative database into the plugin:
+```bash
+cp ../open-normative-erp/norms_with_tbi_controls/norms.json \
+   plugins/normative-erp/norms/norms_cc0.json
+```
+
+The plugin structure should mirror the existing Normative EEG plugin pattern in CW.
 
 ## Design Goals
 
@@ -331,16 +358,18 @@ The `{tone}` and `{audience}` variables correspond to the Clinical/Client/Story 
 
 ## Plugin Architecture
 
-This tab is designed as a plugin from the start:
+Structured like the existing Normative EEG plugin in CW. The key difference is that this plugin registers a tab under **Evoked Responses** (named "Overview", positioned first) rather than under Baseline EEG.
 
 ```
-open-normative-erp-plugin/
-├── manifest.json           # Plugin metadata, version, tab registration
+plugins/normative-erp/
+├── manifest.json               # Plugin metadata, tab registration
+│                                # Tab: "Overview" under Evoked Responses, position: first
 ├── norms/
-│   ├── norms_cc0.json      # CC0 normative database (ships with plugin)
-│   └── norms_hbn.json      # Optional HBN norms (user provides)
+│   ├── norms_cc0.json          # CC0 normative database (copied from
+│   │                            # ../open-normative-erp/norms_with_tbi_controls/norms.json)
+│   └── norms_hbn.json          # Optional HBN norms (user provides if they have DUA)
 ├── src/
-│   ├── NormativeOverview.tsx    # Main tab component
+│   ├── NormativeOverview.tsx    # Main tab component (the "Overview" subtab)
 │   ├── AodemrStrip.tsx          # AODEMR cascade with percentile coloring
 │   ├── ComponentCard.tsx        # Expandable component detail card
 │   ├── ArcparamCard.tsx         # Temporal dynamics card with GFP overlay
@@ -356,13 +385,33 @@ open-normative-erp-plugin/
     └── normative.css
 ```
 
-The plugin:
-- Registers a new tab "Normative Overview" as the first tab under Evoked Responses
+### Setup
+
+```bash
+# Copy norms from the open-normative-erp sibling repo
+cp ../open-normative-erp/norms_with_tbi_controls/norms.json \
+   plugins/normative-erp/norms/norms_cc0.json
+```
+
+### Plugin behavior
+- Registers "Overview" as the **first subtab** under Evoked Responses (before ERP Waveforms, ERP Stages, etc.)
 - Reads ERP component data from CW's existing computation pipeline (no reprocessing)
-- Loads norms.json from its own bundle
+- Loads norms_cc0.json from its own plugin directory
 - Computes z-scores and percentiles client-side
 - Runs pattern detection logic
 - Feeds findings into AI prompt
+- Follows the same plugin API patterns as the Normative EEG plugin
+
+### Reference files for implementation
+
+When implementing in CW, these files in `../open-normative-erp/` provide context:
+
+- **This spec:** `docs/specs/cw-normative-overview-tab-spec.md` — full tab layout, data contract, AI prompt template
+- **Five dynamics mapping:** `docs/specs/cw-tbi-integration-spec.md` — pattern detection rules, phenotype criteria
+- **Comparison context:** `docs/comparison.md` — why four extraction tiers, how we differ from WinEEG
+- **License rules:** `docs/licenses.md` — CC0 core vs restricted plugins, how to display
+- **Dataset registry:** `open_normative_erp/datasets/registry.py` — metadata for all 13 datasets
+- **Norms database:** `norms_with_tbi_controls/norms.json` — the actual data to copy into plugin
 
 ## Data Contract: What CW Must Provide to the Plugin
 
