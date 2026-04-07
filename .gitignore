@@ -41,7 +41,16 @@ Thumbs.db
 *_output/
 *_qc_output/
 norms_output/
+norms_combined/
+norms_with_tbi_controls/
+norms_cc0_all/
+norms_all/
+*_classifier/
+*_adhd/
 *.log
+
+# Scratch
+cmd
 
 # Jupyter
 .ipynb_checkpoints/
