@@ -837,7 +837,7 @@ def find_eeg_file(eeg_dir, task=None):
 # ── Per-Subject Processing ──────────────────────────────────────────────────
 
 def process_one_subject(subject_id, session_dir, data_dir, task_filter,
-                        preprocess_params):
+                        preprocess_params, demographics=None):
     """Process one subject-session: preprocess, epoch, extract all metrics.
 
     Args:
@@ -846,12 +846,19 @@ def process_one_subject(subject_id, session_dir, data_dir, task_filter,
         data_dir: Path to dataset root (for loading events.tsv)
         task_filter: Specific task to process, or None for auto-discover
         preprocess_params: Preprocessing parameter dict
+        demographics: Optional dict with age, sex, group, handedness for this subject
     """
+    demo = demographics or {}
     result = {
         "subject_id": subject_id,
         "session": session_dir.name if "ses-" in session_dir.name else "none",
         "dataset": data_dir.name,
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        # Demographics — stored in subject JSON for self-contained norms
+        "age": demo.get("age"),
+        "sex": demo.get("sex"),
+        "group": demo.get("group"),
+        "handedness": demo.get("handedness"),
     }
 
     # Find eeg directory
@@ -1488,6 +1495,38 @@ def main():
         todo = todo[:args.max_subjects]
     logger.info("Will process %d subject-sessions (%d jobs)", len(todo), args.jobs)
 
+    # Load demographics for all subjects (age, sex, group, handedness)
+    import re as _re
+    demo_df = load_demographics(args.data_dir)
+    demo_lookup = {}
+    if not demo_df.empty and "participant_id" in demo_df.columns:
+        for _, row in demo_df.iterrows():
+            sid = row["participant_id"]
+            age = row.get("age")
+            # Handle grouped ages (e.g., "18 to 22")
+            if age is None or (isinstance(age, float) and np.isnan(age)):
+                age_grouped = row.get("Age_Grouped")
+                if age_grouped and isinstance(age_grouped, str):
+                    m = _re.match(r"(\d+)\s*to\s*(\d+)", str(age_grouped))
+                    if m:
+                        age = (int(m.group(1)) + int(m.group(2))) / 2.0
+            sex = row.get("sex") or row.get("Gender")
+            group = None
+            for gcol in ["group", "Group", "diagnosis"]:
+                if gcol in row.index and row.get(gcol) is not None:
+                    gval = row[gcol]
+                    if not (isinstance(gval, float) and np.isnan(gval)):
+                        group = gval
+                        break
+            handedness = row.get("Handedness") or row.get("handedness")
+            demo_lookup[sid] = {
+                "age": float(age) if age is not None and not (isinstance(age, float) and np.isnan(age)) else None,
+                "sex": str(sex) if sex is not None and not (isinstance(sex, float) and np.isnan(sex)) else None,
+                "group": group,
+                "handedness": str(handedness) if handedness is not None and not (isinstance(handedness, float) and np.isnan(handedness)) else None,
+            }
+        logger.info("Demographics loaded for %d subjects", len(demo_lookup))
+
     # Save run configuration
     run_config = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -1518,7 +1557,8 @@ def main():
             logger.info("[%d/%d] %s %s (%.1f/min)",
                         i + 1, len(todo), sid, sdir.name, rate * 60)
             result = process_one_subject(sid, sdir, args.data_dir, args.task,
-                                         preprocess_params)
+                                         preprocess_params,
+                                         demographics=demo_lookup.get(sid))
             sess = sdir.name if "ses-" in sdir.name else "none"
             task_suffix = f"_{args.task}" if args.task else ""
             fname = f"{sid}_{sess}{task_suffix}.json"
@@ -1537,7 +1577,8 @@ def main():
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
             futures = {
                 pool.submit(process_one_subject, sid, sdir, args.data_dir,
-                            args.task, preprocess_params): (sid, sdir)
+                            args.task, preprocess_params,
+                            demo_lookup.get(sid)): (sid, sdir)
                 for sid, sdir in todo
             }
             for i, future in enumerate(as_completed(futures)):
