@@ -33,6 +33,8 @@ class DatasetInfo:
     notes: str = ""             # Known quirks, special handling
     requires_dua: bool = False  # Whether a DUA is needed beyond the license
     plugin: str = "core"        # "core" for CC0, or plugin name for restricted
+    download_method: str = "s3" # "s3" for OpenNeuro, "osf" for OSF, "manual" for other
+    osf_components: dict = field(default_factory=dict)  # OSF component IDs per paradigm
 
 
 # ── CC0 Datasets (Core — no restrictions) ───────────────────────────────────
@@ -401,10 +403,21 @@ ERP_CORE = DatasetInfo(
     url="https://osf.io/thsqg/",
     notes="THE reference ERP dataset. 6 paradigms per subject: N170 (faces), "
           "MMN (auditory), N2pc (visual search), N400 (words), P3 (oddball), "
-          "ERN (flanker). CC-BY-SA on OSF, not OpenNeuro. 30ch. "
-          "Kappenman & Luck (2021) NeuroImage.",
+          "ERN (flanker). CC-BY-SA on OSF, not OpenNeuro. 30ch, .set format. "
+          "Kappenman & Luck (2021) NeuroImage. "
+          "Download with: pip install osfclient && osf -p <component> clone",
     requires_dua=False,
     plugin="erp_core",
+    download_method="osf",
+    osf_components={
+        "n170": "pfde9",
+        "p3": "etdkz",
+        "n400": "29xpq",
+        "lrp": "28e6c",
+        "n2pc": "yefrq",
+        "ern": "q6gwp",
+        "mmn": "5q4xs",
+    },
 )
 
 # ── Clinical Datasets (Open Access — No Institutional DUA) ──────────────────

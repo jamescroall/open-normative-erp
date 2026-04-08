@@ -105,6 +105,71 @@ def download_s3(dataset_id, dest_dir, task=None, dry_run=False):
     return True
 
 
+def check_osf():
+    """Check that osfclient is available."""
+    # Check system PATH and venv
+    if shutil.which("osf") is not None:
+        return True
+    # Check if importable (installed in current venv)
+    try:
+        import osfclient  # noqa: F401
+        return True
+    except ImportError:
+        logger.error(
+            "osfclient not found. Install with: pip install osfclient"
+        )
+        return False
+
+
+def download_osf(info, dest_dir, task=None, dry_run=False):
+    """Download dataset from OSF using osfclient."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    if not info.osf_components:
+        logger.error("No OSF component IDs configured for %s", info.name)
+        return False
+
+    # Determine which components to download
+    if task and task in info.osf_components:
+        components = {task: info.osf_components[task]}
+    else:
+        components = info.osf_components
+
+    logger.info("Downloading %s from OSF (%d components)...",
+                info.name, len(components))
+
+    for paradigm, component_id in components.items():
+        paradigm_dir = dest_dir / paradigm
+        logger.info("  Component: %s (OSF: %s) -> %s", paradigm, component_id, paradigm_dir)
+
+        if dry_run:
+            logger.info("  DRY RUN — would run: osf -p %s clone %s", component_id, paradigm_dir)
+            continue
+
+        # Try osf CLI, fall back to python -m osfclient
+        if shutil.which("osf"):
+            cmd = ["osf", "-p", component_id, "clone", str(paradigm_dir)]
+        else:
+            cmd = [sys.executable, "-m", "osfclient", "-p", component_id, "clone", str(paradigm_dir)]
+        result = subprocess.run(cmd, capture_output=False)
+        if result.returncode != 0:
+            logger.warning("  Failed to download %s (exit code %d)", paradigm, result.returncode)
+        else:
+            logger.info("  Downloaded %s", paradigm)
+
+    if not dry_run:
+        subjects = set()
+        for paradigm_dir in dest_dir.iterdir():
+            if paradigm_dir.is_dir():
+                for s in paradigm_dir.rglob("sub-*"):
+                    if s.is_dir():
+                        subjects.add(s.name)
+        logger.info("Download complete: %d subjects across %d paradigms in %s",
+                    len(subjects), len(components), dest_dir)
+
+    return True
+
+
 def print_dataset_table(datasets, title="Available Datasets"):
     """Print a formatted table of datasets."""
     print(f"\n{title}")
@@ -219,10 +284,17 @@ def main():
         )
         sys.exit(1)
 
-    if not check_aws():
-        sys.exit(1)
-
-    download_s3(info.id, args.dest_dir, task=args.task, dry_run=args.dry_run)
+    # Download using appropriate method
+    method = getattr(info, 'download_method', 's3')
+    if method == "osf":
+        if not check_osf():
+            logger.info("Install with: pip install osfclient")
+            sys.exit(1)
+        download_osf(info, args.dest_dir, task=args.task, dry_run=args.dry_run)
+    else:
+        if not check_aws():
+            sys.exit(1)
+        download_s3(info.id, args.dest_dir, task=args.task, dry_run=args.dry_run)
 
     # Show next steps
     logger.info("\nNext steps:")
