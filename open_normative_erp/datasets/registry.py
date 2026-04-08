@@ -239,6 +239,174 @@ ABCD = DatasetInfo(
     plugin="abcd",
 )
 
+# ── New CC0 ERP Datasets ────────────────────────────────────────────────────
+
+SIMON_PD = DatasetInfo(
+    id="ds004580",
+    name="Simon Conflict in Parkinson's (large)",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=147,
+    paradigms=["simon"],
+    age_range="40-80",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds004580",
+    notes="98 PD patients + 48 controls. Simon conflict task. "
+          "N2, ERN, conflict-related components. 64ch BrainVision.",
+)
+
+PROB_SELECTION_DEPRESSION = DatasetInfo(
+    id="ds003474",
+    name="Probabilistic Selection + Depression",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=122,
+    paradigms=["probabilistic_learning"],
+    age_range="18-25",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003474",
+    notes="Probabilistic learning/selection task. FRN (feedback-related "
+          "negativity), P3. 64ch. Depression measured by BDI scores.",
+)
+
+SIMON_DRUG = DatasetInfo(
+    id="ds003518",
+    name="Simon Conflict + Cabergoline",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=110,
+    paradigms=["simon"],
+    age_range="18-35",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003518",
+    notes="83 healthy + 27 drug challenge (cabergoline). Simon conflict task. "
+          "N2, ERN, conflict-related components.",
+)
+
+DPX_TBI = DatasetInfo(
+    id="ds005114",
+    name="DPX Cognitive Control in mTBI",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=91,
+    paradigms=["dpx"],
+    age_range="18-55",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds005114",
+    notes="Dot Probe Expectancy (DPX) task. P3b, CNV, N2. "
+          "Controls + mTBI, longitudinal. Same UNM lab as ds003522. "
+          "Validates ARCparam on a different paradigm in same TBI population.",
+)
+
+VWM_TBI = DatasetInfo(
+    id="ds003523",
+    name="Visual Working Memory in mTBI",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=91,
+    paradigms=["vwm"],
+    age_range="18-55",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003523",
+    notes="Visual working memory + mind wandering. P3, CDA (contralateral "
+          "delay activity). Controls + mTBI. Same UNM lab as ds003522. Unpublished.",
+)
+
+DIGIT_SPAN = DatasetInfo(
+    id="ds003838",
+    name="Digit Span Working Memory",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=65,
+    paradigms=["digit_span"],
+    age_range="18-35",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003838",
+    notes="Modified Sternberg working memory (digit span). P3, late positive "
+          "component. 64ch. Also ECG, pupillometry.",
+)
+
+CODE_READING_N400 = DatasetInfo(
+    id="ds004771",
+    name="Python Code Reading N400",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=61,
+    paradigms=["code_reading"],
+    age_range="18-35",
+    channels=62,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds004771",
+    notes="Code reading acceptability judgments. N400, P600. "
+          "Language/semantics processing.",
+)
+
+SIMON_PD_SMALL = DatasetInfo(
+    id="ds003509",
+    name="Simon Conflict in Parkinson's (small)",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=56,
+    paradigms=["simon"],
+    age_range="50-80",
+    channels=64,
+    line_freq=60,
+    country="USA",
+    url="https://openneuro.org/datasets/ds003509",
+    notes="28 PD + 28 controls. Simon conflict. N2, ERN.",
+)
+
+THINGS_RSVP = DatasetInfo(
+    id="ds003825",
+    name="THINGS RSVP Object Recognition",
+    license="CC0",
+    license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+    n_subjects=50,
+    paradigms=["rsvp"],
+    age_range="18-35",
+    channels=64,
+    line_freq=60,
+    country="Germany",
+    url="https://openneuro.org/datasets/ds003825",
+    notes="RSVP with 1,854 object concepts (22,248 images). "
+          "N1, P1, N170, N400. 10 Hz presentation.",
+)
+
+# ── CC-BY-SA Datasets (compatible with open-source plugin) ──────────────────
+
+ERP_CORE = DatasetInfo(
+    id="ERP-CORE",
+    name="ERP CORE (Kappenman/Luck)",
+    license="CC-BY-SA-4.0",
+    license_url="https://creativecommons.org/licenses/by-sa/4.0/",
+    n_subjects=40,
+    paradigms=["n170", "mmn", "n2pc", "n400", "p3", "ern"],
+    age_range="18-30",
+    channels=30,
+    line_freq=60,
+    country="USA",
+    url="https://osf.io/thsqg/",
+    notes="THE reference ERP dataset. 6 paradigms per subject: N170 (faces), "
+          "MMN (auditory), N2pc (visual search), N400 (words), P3 (oddball), "
+          "ERN (flanker). CC-BY-SA on OSF, not OpenNeuro. 30ch. "
+          "Kappenman & Luck (2021) NeuroImage.",
+    requires_dua=False,
+    plugin="erp_core",
+)
+
 # ── Clinical Datasets (Open Access — No Institutional DUA) ──────────────────
 
 TDBRAIN = DatasetInfo(
@@ -444,6 +612,27 @@ DATASET_REGISTRY = {
     "ds006780": SFARI,
     "mobile_oddball": MOBILE_ODDBALL,
     "ds003620": MOBILE_ODDBALL,
+    # New CC0 ERP datasets
+    "simon_pd": SIMON_PD,
+    "ds004580": SIMON_PD,
+    "prob_selection": PROB_SELECTION_DEPRESSION,
+    "ds003474": PROB_SELECTION_DEPRESSION,
+    "simon_drug": SIMON_DRUG,
+    "ds003518": SIMON_DRUG,
+    "dpx_tbi": DPX_TBI,
+    "ds005114": DPX_TBI,
+    "vwm_tbi": VWM_TBI,
+    "ds003523": VWM_TBI,
+    "digit_span": DIGIT_SPAN,
+    "ds003838": DIGIT_SPAN,
+    "code_reading": CODE_READING_N400,
+    "ds004771": CODE_READING_N400,
+    "simon_pd_small": SIMON_PD_SMALL,
+    "ds003509": SIMON_PD_SMALL,
+    "things_rsvp": THINGS_RSVP,
+    "ds003825": THINGS_RSVP,
+    # CC-BY-SA (open-source compatible)
+    "erp_core": ERP_CORE,
     # Clinical (open access — no institutional DUA)
     "tdbrain": TDBRAIN,
     "aszed": ASZED,
@@ -522,6 +711,10 @@ def list_clinical_datasets():
         "ds003944",     # First-episode psychosis
         "moscow-sz",    # Adolescent schizophrenia
         "ds003490",     # Parkinson's
+        "ds004580",     # Parkinson's Simon conflict (large)
+        "ds003509",     # Parkinson's Simon conflict (small)
+        "ds005114",     # mTBI DPX
+        "ds003523",     # mTBI VWM
         "ds006780",     # ASD (SFARI)
         "ds005505",     # HBN (ADHD, anxiety, depression, ASD)
         "B-SNIP",       # Schizophrenia, bipolar

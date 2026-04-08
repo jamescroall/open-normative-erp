@@ -468,13 +468,43 @@ Both decomposition methods ran on all three datasets. Key observations:
 
 **Validated finding:** GFP recovery (AUC=0.68) outperforms P300 (AUC=0.12-0.49) for TBI detection, replicated with research-grade extraction.
 
+### Dataset Expansion — 2026-04-08
+
+Expanded registry from 13 to 31 datasets. Major additions:
+
+**New CC0 ERP datasets (9 added):**
+- Simon Conflict PD large (ds004580): 147 subjects (98 PD + 48 controls), ages 40-80
+- Probabilistic Selection + Depression (ds003474): 122 subjects, FRN, BDI scores
+- Simon Conflict + Drug (ds003518): 110 subjects
+- DPX Cognitive Control in mTBI (ds005114): 91 subjects — **same UNM lab as our TBI dataset**
+- Visual Working Memory in mTBI (ds003523): 91 subjects — **same lab, unpublished**
+- Digit Span (ds003838): 65 subjects, working memory
+- Code Reading N400 (ds004771): 61 subjects, language/semantics
+- Simon Conflict PD small (ds003509): 56 subjects (28 PD + 28 controls)
+- THINGS RSVP (ds003825): 50 subjects, object recognition, 22K images
+
+**CC-BY-SA (open-source compatible):**
+- ERP CORE (OSF): 40 subjects, 6 paradigms (N170, MMN, N2pc, N400, P3, ERN) — the canonical reference dataset
+
+**Lessons learned:**
+- SFARI (ds006780) has NO standard ERP oddball — paradigms are ASSR, motor, beep-flash, etc. analyze_erp.py ran but found minimal usable ERP data. Removed from processing pipeline.
+- Depression (ds003478), AD/FTD (ds004504), Psychosis (ds003944) are resting-state only — belong in open-normative-eeg, not here.
+- The two TBI datasets from UNM (ds005114, ds003523) are especially valuable — same population as ds003522 but different paradigms, enabling cross-paradigm ARCparam validation.
+
+**Current totals:**
+- 31 registered datasets, 15,886 subjects
+- 26 with ERP tasks, 14,258 subjects
+- 19 CC0, 1,863 subjects (accessible for core norms)
+- Processing in progress: 5 done (551 subjects), 14 more queued
+
 ### Next Steps
 
-1. **CW integration** — import norms.json into Coherence Workstation for clinical comparison
-2. **Add more CC0 datasets** — PURSUE (286), Parkinson's (50, ages 48-84), SFARI (136, ages 8-13)
-3. **ADHD profiling** — run classifier on Isbell with ADHD_binary column
-4. **HBN** — get DUA, process as CC-BY-SA plugin
-5. **TBI longitudinal** — download sessions 2 & 3, track recovery
+1. **CW integration** — import norms.json into Coherence Workstation for clinical comparison (spec at docs/specs/cw-normative-overview-tab-spec.md)
+2. **Process remaining CC0 datasets** — 14 more in the pipeline runner
+3. **HBN** — get institutional partner for DUA, process as CC-BY-SA plugin
+4. **TBI cross-paradigm validation** — ds005114 (DPX) and ds003523 (VWM) from same lab
+5. **TBI longitudinal** — download sessions 2 & 3 from ds003522, track recovery
+6. **Condition profiling** — PD (ds004580 + ds003490), depression (ds003474)
 
 ### Core Library
 | Module | Status | Notes |

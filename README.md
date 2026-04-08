@@ -106,15 +106,44 @@ For deeper technical comparison, see [docs/comparison.md](docs/comparison.md).
 
 ## Datasets
 
-All CC0 licensed from OpenNeuro:
+31 registered datasets (15,886 subjects). See `python scripts/download_dataset.py --list` for the full list with download instructions.
 
-| Dataset | ID | N | Paradigm | Line Freq | Format |
-|---------|-----|---|----------|-----------|--------|
-| Nencki-Symfonia | [ds004621](https://openneuro.org/datasets/ds004621) | 42 | 3-stim oddball + MSIT | 50 Hz | .vhdr |
-| Isbell (ERP CORE) | [ds006018](https://openneuro.org/datasets/ds006018) | 127 | Auditory oddball | 60 Hz | .vhdr |
-| TBI (UNM) | [ds003522](https://openneuro.org/datasets/ds003522) | 96 | 3-stim auditory oddball | 60 Hz | .set |
+### CC0 Core (19 datasets, 1,863 subjects)
 
-Nencki and Isbell provide healthy norms. TBI provides clinical comparison (controls + mTBI + chronic TBI). Isbell also has ADHD symptom scores (ASRS) for dimensional analysis.
+| Dataset | ID | N | Paradigm | Age | Clinical Groups |
+|---------|-----|---|----------|-----|----------------|
+| PURSUE | [ds007056](https://openneuro.org/datasets/ds007056) | 286 | Visual oddball | 18-25 | Healthy |
+| ERN Flanker | [ds004883](https://openneuro.org/datasets/ds004883) | 172 | Flanker (ERN/Pe) | 18-35 | Healthy |
+| Simon PD (large) | [ds004580](https://openneuro.org/datasets/ds004580) | 147 | Simon conflict | 40-80 | 98 PD + 48 ctrl |
+| Isbell (ERP CORE) | [ds006018](https://openneuro.org/datasets/ds006018) | 127 | Auditory oddball | 18-30 | Healthy (ADHD scores) |
+| Prob. Selection | [ds003474](https://openneuro.org/datasets/ds003474) | 122 | Probabilistic learning | 18-25 | Depression (BDI) |
+| Simon Drug | [ds003518](https://openneuro.org/datasets/ds003518) | 110 | Simon conflict | 18-35 | Healthy + drug |
+| TBI (UNM) | [ds003522](https://openneuro.org/datasets/ds003522) | 96 | 3-stim auditory oddball | 18-55 | 44 ctrl + 27 mTBI + 25 chronic |
+| DPX TBI | [ds005114](https://openneuro.org/datasets/ds005114) | 91 | DPX cognitive control | 18-55 | mTBI + ctrl (same lab) |
+| VWM TBI | [ds003523](https://openneuro.org/datasets/ds003523) | 91 | Visual working memory | 18-55 | mTBI + ctrl (same lab) |
+| Young Adult | [ds006480](https://openneuro.org/datasets/ds006480) | 68 | 3-stim oddball | 18-30 | Healthy |
+| Digit Span | [ds003838](https://openneuro.org/datasets/ds003838) | 65 | Working memory | 18-35 | Healthy |
+| Code Reading | [ds004771](https://openneuro.org/datasets/ds004771) | 61 | N400 code reading | 18-35 | Healthy |
+| Simon PD (small) | [ds003509](https://openneuro.org/datasets/ds003509) | 56 | Simon conflict | 50-80 | 28 PD + 28 ctrl |
+| Parkinson's | [ds003490](https://openneuro.org/datasets/ds003490) | 50 | 3-stim auditory oddball | 48-84 | 25 PD + 25 ctrl |
+| THINGS RSVP | [ds003825](https://openneuro.org/datasets/ds003825) | 50 | Object recognition | 18-35 | Healthy |
+| Aging | [ds002893](https://openneuro.org/datasets/ds002893) | 49 | Dual oddball | 20-73 | Healthy |
+| Mobile Oddball | [ds003620](https://openneuro.org/datasets/ds003620) | 44 | Auditory oddball | 18-39 | Healthy |
+| Nencki | [ds004621](https://openneuro.org/datasets/ds004621) | 42 | 3-stim oddball + MSIT | 21-27 | Healthy |
+
+### Open-Source Compatible (CC-BY-SA)
+
+| Dataset | N | Paradigm | Notes |
+|---------|---|----------|-------|
+| ERP CORE | 40 | 6 paradigms (N170, MMN, N2pc, N400, P3, ERN) | The canonical reference dataset (Kappenman & Luck 2021) |
+
+### Restricted (Institutional DUA)
+
+| Dataset | N | Notes |
+|---------|---|-------|
+| HBN-EEG | ~2,500 | Pediatric, CC-BY-SA EEG + DUA for diagnoses |
+| ABCD | ~8,000 | Different paradigms (MID, SST, N-back) |
+| B-SNIP | ~1,500 | Schizophrenia/bipolar, auditory oddball |
 
 ## Installation
 

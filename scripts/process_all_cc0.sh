@@ -44,16 +44,28 @@ fi
 # ── Dataset Configurations ──────────────────────────────────────────────────
 # Format: name|openneuro_id|data_subdir|task_flag|line_freq|extra_analyze_flags|control_group
 DATASETS=(
+    # Original 3 (already processed)
     "nencki|ds004621|nencki|--task oddball|50||"
     "isbell|ds006018|isbell|--task auditoryoddball|60||"
     "tbi|ds003522|tbi|--session 1|60||0"
+    # CC0 oddball/ERP datasets
     "pursue|ds007056|pursue||60||"
     "ern_flanker|ds004883|ern_flanker||60||"
-    "sfari|ds006780|sfari||60||"
     "young_adult_oddball|ds006480|young_adult_oddball||50||"
     "parkinsons|ds003490|parkinsons||60||"
     "aging|ds002893|aging||60||"
     "mobile_oddball|ds003620|mobile_oddball||50||"
+    # New CC0 ERP datasets (conflict, working memory, language)
+    "simon_pd|ds004580|simon_pd||60||"
+    "prob_selection|ds003474|prob_selection||60||"
+    "simon_drug|ds003518|simon_drug||60||"
+    "dpx_tbi|ds005114|dpx_tbi||60||0"
+    "vwm_tbi|ds003523|vwm_tbi||60||0"
+    "digit_span|ds003838|digit_span||60||"
+    "code_reading|ds004771|code_reading||60||"
+    "simon_pd_small|ds003509|simon_pd_small||60||"
+    "things_rsvp|ds003825|things_rsvp||60||"
+    # Skipped: sfari (no standard ERP paradigm), depression/ad_ftd/psychosis (resting only)
 )
 
 run_cmd() {
