@@ -103,15 +103,19 @@ process_dataset() {
     fi
     run_cmd $analyze_cmd
 
-    # Step 3: tPCA
+    # Step 3: tPCA (may fail if no evoked data — non-fatal)
     echo ""
     echo "--- Step 3: Temporal PCA ---"
-    run_cmd $PYTHON scripts/tpca_extract.py "$output_path/" --all-conditions
+    run_cmd $PYTHON scripts/tpca_extract.py "$output_path/" --all-conditions || {
+        echo "WARNING: tPCA failed for $name (possibly no ERP paradigm). Continuing."
+    }
 
-    # Step 4: Spatial ICA
+    # Step 4: Spatial ICA (may fail if no evoked data — non-fatal)
     echo ""
     echo "--- Step 4: Spatial ICA ---"
-    run_cmd $PYTHON scripts/spatial_ica_extract.py "$output_path/" --all-conditions
+    run_cmd $PYTHON scripts/spatial_ica_extract.py "$output_path/" --all-conditions || {
+        echo "WARNING: Spatial ICA failed for $name. Continuing."
+    }
 
     echo ""
     echo "=== $name complete ==="
