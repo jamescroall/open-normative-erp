@@ -47,9 +47,16 @@ Our TBI analysis confirmed:
 - **GFP recovery**: r=0.09 with age in controls (ns) — no age correction needed
 - **Gamma cascade params**: not tested yet, but theoretically should be age-stable
 
-**Implication:** CW's current pooled ARCparam norms (`arcparam_norms.py`) are actually correct for TCI and GFP recovery. Pooling across ages gives a larger N without introducing bias. This is a genuine advantage of ARCparam over traditional components.
+**Implication:** CW's current pooled ARCparam norms (`arcparam_norms.py`) may be correct for TCI and GFP recovery. Pooling across ages gives a larger N without introducing bias.
 
-**Action:** Validate age-independence for gamma cascade params on the larger dataset. If confirmed, ARCparam norms can remain pooled with confidence. Document this explicitly as a clinical advantage.
+**CAVEAT:** The age-independence finding is based on only 44 TBI controls (ages 18-55, most in 20s). N=23-38 with restricted age range has low power to detect age effects that may emerge in older adults. This conclusion MUST be re-validated once we have subjects aged 50-80 (from Parkinson's, Simon PD, Aging datasets).
+
+**Action:**
+1. Process Parkinson's, Simon PD, and Aging datasets (ages 20-84)
+2. Re-run age correlation for TCI and GFP recovery across the full age range
+3. If age-independent confirmed: keep pooled norms, document as clinical advantage
+4. If age effects emerge: switch to age-stratified ARCparam norms
+5. Validate gamma cascade params for age effects
 
 ### Traditional ERP components: Age-DEPENDENT (well-established)
 
@@ -127,4 +134,6 @@ CW's `spatial_priors.py` defines fixed windows (e.g., P3b: 250-700ms). These sho
 
 **The critical gap is not architecture — it's data above age 34.** The Parkinson's, Simon PD, and Aging datasets are the highest-priority downloads to close this gap. With those processed, we'll have ~90 subjects in the 45-80 range, which is clinically usable for basic norms.
 
-**The genuine advantage:** ARCparam metrics (TCI, GFP recovery) don't need age stratification. This means for the most discriminative metrics (GFP recovery d=0.91 for TBI), we can use the full pooled sample regardless of patient age. No other normative system has this advantage because no other system measures these metrics.
+**The potential advantage:** ARCparam metrics (TCI, GFP recovery) appear age-independent based on initial data (N=44, ages 18-55). If this holds with broader age coverage, it means the most discriminative metrics (GFP recovery d=0.91 for TBI) can use the full pooled sample regardless of patient age. No other normative system would have this advantage.
+
+**But this must be verified.** Our age-independence conclusion comes from a small sample with restricted age range. Non-significance at N=23-38 is not evidence of absence. The Parkinson's, Simon PD, and Aging datasets (ages 40-84) will provide the critical test. Until then, treat the age-independence claim as provisional.
