@@ -182,6 +182,15 @@ METRIC_MAPPINGS = {
     "tci_gamma_tau": ("gamma_cascade", "tau", "global"),
     "tci_gamma_peak_time_s": ("gamma_cascade", "peak_time_s", "global"),
     "tci_gamma_total_duration_s": ("gamma_cascade", "total_duration_s", "global"),
+    # Residual temporal complexity (what the arc model doesn't explain)
+    "tci_residual_zero_crossings": ("residual", "zero_crossings", "global"),
+    "tci_residual_peak_count": ("residual", "peak_count", "global"),
+    "tci_residual_rms": ("residual", "rms_uv", "global"),
+    "tci_residual_entropy": ("residual", "entropy", "global"),
+    "tci_residual_autocorr_lag1": ("residual", "autocorr_lag1", "global"),
+    "tci_residual_max_deviation_uv": ("residual", "max_deviation_uv", "global"),
+    "tci_residual_max_deviation_latency_ms": ("residual", "max_deviation_latency_ms", "global"),
+    "tci_residual_structure_ratio": ("residual", "structure_ratio", "global"),
     # GFP metrics
     "tci_gfp_peak_amplitude": ("GFP", "peak_amplitude_uv", "global"),
     "tci_gfp_peak_latency_ms": ("GFP", "peak_latency_ms", "global"),

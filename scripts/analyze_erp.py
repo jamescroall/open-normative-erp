@@ -491,13 +491,81 @@ def compute_tci(evoked):
         func, pnames = _MODEL_FUNCS[best2]
         arc_nat_freq = _estimate_natural_frequency(func, pnames, fits2[best2]["params"])
 
-    # Residual energy
+    # Residual analysis — what the impulse response model doesn't explain
     residual_energy = None
+    residual_metrics = {}
     if best2 and fits2[best2]["y_pred"] is not None:
         resid = gfp_smooth2 - fits2[best2]["y_pred"]
         total_e = np.sum(gfp_smooth2 ** 2)
         if total_e > 0:
             residual_energy = float(np.sum(resid ** 2) / total_e)
+
+        # ── Temporal complexity of the residual ─────────────────────
+        # These metrics capture the structure BEYOND the smooth impulse
+        # response — individual component peaks, oscillatory bursts,
+        # or temporal disorganization.
+
+        if len(resid) > 5:
+            # Zero crossings: how many times the residual crosses zero
+            # More crossings = more temporal complexity / oscillatory content
+            zero_crossings = int(np.sum(np.diff(np.sign(resid)) != 0))
+            residual_metrics["residual_zero_crossings"] = zero_crossings
+
+            # Peak count: number of local maxima in absolute residual
+            # More peaks = more distinct sub-components deviating from arc
+            abs_resid = np.abs(resid)
+            peaks = []
+            for i in range(1, len(abs_resid) - 1):
+                if abs_resid[i] > abs_resid[i-1] and abs_resid[i] > abs_resid[i+1]:
+                    peaks.append(i)
+            residual_metrics["residual_peak_count"] = len(peaks)
+
+            # Residual RMS (root mean square) — overall magnitude of deviations
+            residual_metrics["residual_rms"] = float(np.sqrt(np.mean(resid ** 2)))
+
+            # Temporal entropy (sample entropy approximation)
+            # High entropy = unstructured/noisy residual
+            # Low entropy = structured/predictable residual (clear component peaks)
+            resid_norm = resid / (np.std(resid) + 1e-10)
+            # Use binned histogram as entropy estimate
+            hist, _ = np.histogram(resid_norm, bins=20, density=True)
+            hist = hist[hist > 0]  # remove zeros for log
+            if len(hist) > 0:
+                entropy = -float(np.sum(hist * np.log2(hist + 1e-10)) * (resid_norm.max() - resid_norm.min()) / 20)
+                residual_metrics["residual_entropy"] = entropy
+
+            # Autocorrelation at lag 1 — how structured/smooth is the residual?
+            # High autocorrelation = smooth structured residual (components)
+            # Low/zero = noise-like
+            if np.std(resid) > 0:
+                resid_centered = resid - np.mean(resid)
+                ac = np.correlate(resid_centered, resid_centered, mode="full")
+                ac = ac[len(ac) // 2:]
+                if ac[0] > 0:
+                    residual_metrics["residual_autocorr_lag1"] = float(ac[1] / ac[0])
+
+            # Maximum residual deviation and its latency
+            # Where does the arc model most disagree with the actual GFP?
+            # This often corresponds to the strongest individual component peak
+            max_dev_idx = np.argmax(np.abs(resid))
+            residual_metrics["residual_max_deviation_uv"] = float(resid[max_dev_idx])
+            residual_metrics["residual_max_deviation_latency_ms"] = float(
+                times_post[max_dev_idx] * 1000
+            )
+
+            # Ratio of structured vs unstructured residual
+            # Smooth the residual and compare energy of smoothed vs raw
+            # High ratio = residual is mostly smooth (component peaks)
+            # Low ratio = residual is mostly noise
+            if sfreq > 0:
+                try:
+                    resid_smooth = _lowpass_filter(resid, sfreq, 3.0)
+                    smooth_e = np.sum(resid_smooth ** 2)
+                    raw_e = np.sum(resid ** 2)
+                    if raw_e > 0:
+                        residual_metrics["residual_structure_ratio"] = float(smooth_e / raw_e)
+                except Exception:
+                    pass
 
     # Store waveforms for grand average plotting
     arc_waveform = None
@@ -525,6 +593,8 @@ def compute_tci(evoked):
         "arc_amplitude_uv": peak_amp2,
         "smoothing_cutoff_hz": float(cutoff),
         "residual_energy": residual_energy,
+        # Residual temporal complexity metrics
+        **residual_metrics,
         "alpha_r2": fits2.get("alpha", {}).get("r_squared"),
         "gamma_r2": fits2.get("gamma", {}).get("r_squared"),
         "lognormal_r2": fits2.get("lognormal", {}).get("r_squared"),
