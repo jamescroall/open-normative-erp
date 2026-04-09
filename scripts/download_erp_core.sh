@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Download ERP CORE from OSF with automatic retry on failure.
 # OSF frequently returns 500/502 errors and rate-limits downloads.
 # This script retries each component until it succeeds.
@@ -22,16 +22,17 @@ if [ ! -f "$PYTHON" ]; then
 fi
 
 # OSF component IDs for each ERP CORE paradigm
-declare -A COMPONENTS
-COMPONENTS=(
-    [ern]="q6gwp"
-    [lrp]="28e6c"
-    [n170]="pfde9"
-    [n2pc]="yefrq"
-    [n400]="29xpq"
-    [p3]="etdkz"
-    [mmn]="5q4xs"
-)
+get_component_id() {
+    case "$1" in
+        ern)  echo "q6gwp" ;;
+        lrp)  echo "28e6c" ;;
+        n170) echo "pfde9" ;;
+        n2pc) echo "yefrq" ;;
+        n400) echo "29xpq" ;;
+        p3)   echo "etdkz" ;;
+        mmn)  echo "5q4xs" ;;
+    esac
+}
 
 download_component() {
     local paradigm="$1"
@@ -80,7 +81,8 @@ for paradigm in ern lrp n170 n2pc n400 p3 mmn; do
         continue
     fi
 
-    download_component "$paradigm" "${COMPONENTS[$paradigm]}" || {
+    component_id=$(get_component_id "$paradigm")
+    download_component "$paradigm" "$component_id" || {
         FAILED+=("$paradigm")
     }
 done
