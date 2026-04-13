@@ -40,6 +40,8 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
+import copy
+
 import mne
 import numpy as np
 import pandas as pd
@@ -48,32 +50,33 @@ from scipy.optimize import curve_fit
 from scipy.signal import butter, filtfilt
 from scipy.special import gamma as gamma_fn
 
+# Canonical preprocessing pipeline — single source of truth shared with
+# coherence-workstation and the normative-DB builder. See
+# docs/plans/2026-04-12-phase-d-preprocess-upgrade.md in CW for the
+# design and rationale. Prior versions of this script had a hand-rolled
+# pipeline with drifted parameters (0.1–40 Hz filter, ASR enabled,
+# n_components=0.999, etc.) that silently produced outputs inconsistent
+# with both the norm DB and CW DataPrep. Phase D consolidated all three
+# consumers on open_normative.preprocessing.preprocess().
+from open_normative.parameters import PIPELINE_PARAMS as _CANONICAL_PIPELINE_PARAMS
+from open_normative.preprocessing import preprocess as canonical_preprocess
+
 logger = logging.getLogger("analyze_erp")
 
 
 # ── Pipeline Parameters ──────────────────────────────────────────────────────
 
-PREPROCESS_PARAMS = {
-    "l_freq": 0.1,
-    "h_freq": 40.0,
-    "notch_freq": 60.0,        # overridden by --line-freq
-    "resample_sfreq": 256.0,
-    "bad_channels": {
-        "flat_threshold_factor": 0.01,
-        "noisy_threshold_factor": 10.0,
-    },
-    "asr": {"cutoff": 20},
-    "ica": {
-        "method": "picard",
-        "n_components": 0.999,
-        "max_iter": 500,
-        "random_state": 42,
-        "ica_highpass": 1.0,
-        "brain_threshold": 0.80,
-        "review_threshold": 0.50,
-    },
-    "reference": "average",
-}
+# Derived from the canonical PIPELINE_PARAMS. Resample target is kept at
+# 256 Hz for ERP-standard epoch timing. Notch is 60 Hz by default and
+# overridden from --line-freq in main(). Everything else follows canonical
+# defaults (ASR/line-noise/window-rejection off; Neurofield-style chain).
+def _build_preprocess_params() -> dict:
+    p = copy.deepcopy(_CANONICAL_PIPELINE_PARAMS["preprocessing"])
+    p["resample"] = {"enabled": True, "target_sfreq": 256.0}
+    return p
+
+
+PREPROCESS_PARAMS = _build_preprocess_params()
 
 EPOCH_PARAMS = {
     "tmin": -0.2,
@@ -257,150 +260,44 @@ def _fit_all_three(t, y, peak_amp, peak_time):
 
 # ── Preprocessing ─────────────────────────────────────────────────────────────
 
-def detect_bad_channels(raw, params):
-    """Detect bad channels using variance heuristics."""
-    data = raw.get_data()
-    variances = np.var(data, axis=1)
-    median_var = np.median(variances)
-
-    flat_thresh = params.get("flat_threshold_factor", 0.01) * median_var
-    noisy_thresh = params.get("noisy_threshold_factor", 10.0) * median_var
-
-    bads = []
-    for i, ch in enumerate(raw.ch_names):
-        if variances[i] < flat_thresh:
-            bads.append(ch)
-        elif variances[i] > noisy_thresh:
-            bads.append(ch)
-    return bads
-
-
-def apply_asr(raw, params):
-    """Apply Artifact Subspace Reconstruction."""
-    try:
-        from asrpy import ASR
-    except ImportError:
-        return raw, False
-
-    cutoff = params.get("cutoff", 20)
-    asr = ASR(sfreq=raw.info["sfreq"], cutoff=cutoff)
-    asr.fit(raw)
-    n_ch = len(raw.ch_names)
-    n_samples = raw.n_times
-    bytes_full = n_ch * n_ch * n_samples * 8
-    splits = max(3, int(bytes_full / 500_000_000) + 1)
-    raw = asr.transform(raw, mem_splits=splits)
-    return raw, True
-
-
-def run_ica(raw, params):
-    """Run ICA with ICLabel auto-classification."""
-    method = params.get("method", "picard")
-    n_components = params.get("n_components", 0.999)
-    max_iter = params.get("max_iter", 500)
-    random_state = params.get("random_state", 42)
-
-    fit_params = {}
-    if method == "picard":
-        try:
-            import picard  # noqa: F401
-            fit_params = {"ortho": False, "extended": True}
-        except ImportError:
-            method = "fastica"
-
-    ica = mne.preprocessing.ICA(
-        n_components=n_components, method=method, max_iter=max_iter,
-        random_state=random_state, fit_params=fit_params, verbose=False,
-    )
-
-    ica_highpass = params.get("ica_highpass", 1.0)
-    raw_fit = raw.copy().filter(l_freq=ica_highpass, h_freq=None, verbose=False)
-
-    try:
-        ica.fit(raw_fit, verbose=False)
-    except Exception:
-        return 0
-
-    rejected = []
-    try:
-        from mne_icalabel import label_components
-        labels_result = label_components(raw_fit, ica, method="iclabel")
-        labels = labels_result["labels"]
-        proba = labels_result["y_pred_proba"]
-        brain_thresh = params.get("brain_threshold", 0.80)
-        review_thresh = params.get("review_threshold", 0.50)
-
-        for idx, (label, prob) in enumerate(zip(labels, proba)):
-            if label != "brain":
-                max_prob = float(np.max(prob)) if hasattr(prob, "__len__") else float(prob)
-                if max_prob >= review_thresh:
-                    rejected.append(idx)
-            else:
-                brain_prob = float(prob[0]) if hasattr(prob, "__len__") else float(prob)
-                if brain_prob < brain_thresh:
-                    rejected.append(idx)
-    except ImportError:
-        pass
-
-    if rejected:
-        ica.exclude = rejected
-        ica.apply(raw, verbose=False)
-
-    return len(rejected)
-
-
 def preprocess_raw(raw, params):
-    """Run full preprocessing: filter, re-reference, bad channels, ASR, ICA.
+    """Run preprocessing via the canonical pipeline.
 
-    Average re-reference is applied EARLY (before ASR/ICA) to remove DC offsets
-    that cause SVD/LAPACK numerical failures. This is critical for .set files
-    (e.g., ds003522) with unreferenced recording.
+    Delegates to ``open_normative.preprocessing.preprocess()`` using the
+    shared ``PIPELINE_PARAMS`` schema, so the data going into ERP
+    analysis matches what the normative database was built on and what
+    CW DataPrep hands off for batch clinical analysis.
+
+    Returns (raw, info) where info has the flat-key schema that the
+    downstream aggregation expects (bad_channels, n_bad_channels,
+    asr_applied, ica_components_rejected, reference, ...).
     """
-    info = {}
-
-    # Filter
-    raw.filter(l_freq=params["l_freq"], h_freq=params["h_freq"], verbose=False)
-    raw.notch_filter(params["notch_freq"], verbose=False)
-
-    # Resample
-    if raw.info["sfreq"] != params["resample_sfreq"]:
-        raw.resample(params["resample_sfreq"], verbose=False)
-
-    # Average re-reference EARLY — removes DC offsets that break ASR/ICA
-    raw.set_eeg_reference(params.get("reference", "average"), verbose=False)
-    info["reference"] = params.get("reference", "average")
-
-    # Bad channel detection
-    bads = detect_bad_channels(raw, params["bad_channels"])
-    info["bad_channels"] = bads
-    info["n_bad_channels"] = len(bads)
-    if bads:
-        raw.info["bads"] = bads
-        try:
-            raw.set_montage("standard_1020", on_missing="ignore", verbose=False)
-            raw.interpolate_bads(verbose=False)
-            info["bad_channel_action"] = "interpolated"
-        except Exception:
-            raw.drop_channels(bads)
-            info["bad_channel_action"] = "dropped"
-
-    # ASR
+    info: dict = {}
     try:
-        raw, asr_applied = apply_asr(raw, params["asr"])
-        info["asr_applied"] = asr_applied
-    except Exception as e:
+        result = canonical_preprocess(raw, params)
+    except Exception as exc:  # upstream failure — surface via info dict
+        logger.warning("canonical preprocess raised: %s", exc)
+        info["preprocess_error"] = str(exc)
+        info["reference"] = params.get("reference", "average")
+        info["bad_channels"] = []
+        info["n_bad_channels"] = 0
         info["asr_applied"] = False
-        info["asr_error"] = str(e)
-
-    # ICA
-    try:
-        n_rejected = run_ica(raw, params["ica"])
-        info["ica_components_rejected"] = n_rejected
-    except Exception as e:
         info["ica_components_rejected"] = 0
-        info["ica_error"] = str(e)
+        return raw, info
 
-    return raw, info
+    raw_out = result.get("raw", raw)
+    bads = result.get("bad_channels") or []
+    ica_block = result.get("ica") or {}
+    rejected = ica_block.get("rejected_components") or []
+
+    info["reference"] = params.get("reference", "average")
+    info["bad_channels"] = list(bads)
+    info["n_bad_channels"] = len(bads)
+    info["bad_channel_action"] = "interpolated" if bads else "none"
+    info["asr_applied"] = bool(params.get("asr", {}).get("enabled", False))
+    info["ica_components_rejected"] = len(rejected)
+
+    return raw_out, info
 
 
 # ── TCI Computation ──────────────────────────────────────────────────────────
@@ -1504,9 +1401,15 @@ def main():
     subjects_dir.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
 
-    # Configure preprocessing
-    preprocess_params = PREPROCESS_PARAMS.copy()
-    preprocess_params["notch_freq"] = args.line_freq
+    # Configure preprocessing — deep-copy the canonical params and
+    # override the notch frequency from --line-freq (US=60, EU=50).
+    preprocess_params = copy.deepcopy(PREPROCESS_PARAMS)
+    preprocess_params["filter"]["notch_freq"] = args.line_freq
+    # Harmonics scale with the fundamental (60 → 120/180, 50 → 100/150).
+    preprocess_params["filter"]["notch_harmonics"] = [
+        2 * args.line_freq,
+        3 * args.line_freq,
+    ]
 
     # Dataset name for reports
     dataset_name = args.data_dir.name
