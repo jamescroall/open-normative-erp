@@ -84,3 +84,25 @@ def test_components_extract_component_on_synthetic_evoked():
     assert isinstance(result, dict)
     # At least one of the expected keys should be present
     assert any(k in result for k in ("amplitude", "latency", "amplitude_uv"))
+
+
+def test_preprocessing_module_imports():
+    from open_normative_erp.preprocessing import (
+        PREPROCESS_PARAMS,
+        _build_preprocess_params,
+        preprocess_raw,
+    )
+
+    # _build_preprocess_params returns a dict with resample enabled at 256 Hz
+    params = _build_preprocess_params()
+    assert params["resample"]["enabled"] is True
+    assert params["resample"]["target_sfreq"] == 256.0
+
+    # PREPROCESS_PARAMS is the module-level canonical instance
+    assert PREPROCESS_PARAMS == params
+
+    # preprocess_raw is callable (signature smoke check only — full
+    # behavior is gated by Phase C parity)
+    import inspect
+    sig = inspect.signature(preprocess_raw)
+    assert list(sig.parameters.keys()) == ["raw", "params"]
