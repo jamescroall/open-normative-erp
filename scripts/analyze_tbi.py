@@ -44,8 +44,6 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-import copy
-
 import mne
 import numpy as np
 import pandas as pd
@@ -54,24 +52,11 @@ from scipy.optimize import curve_fit
 from scipy.signal import butter, filtfilt
 from scipy.special import gamma as gamma_fn
 
-# Canonical preprocessing pipeline — see analyze_erp.py and Phase D plan
-# in coherence-workstation. Shared across CW DataPrep, norm-DB builder,
-# and both ERP analysis scripts.
-from open_normative.parameters import PIPELINE_PARAMS as _CANONICAL_PIPELINE_PARAMS
-from open_normative.preprocessing import preprocess as canonical_preprocess
+from open_normative_erp.preprocessing import PREPROCESS_PARAMS, preprocess_raw
 
 logger = logging.getLogger("analyze_tbi")
 
 # ── Pipeline Parameters ──────────────────────────────────────────────────────
-
-def _build_preprocess_params() -> dict:
-    """Derive preprocessing params from the canonical pipeline."""
-    p = copy.deepcopy(_CANONICAL_PIPELINE_PARAMS["preprocessing"])
-    p["resample"] = {"enabled": True, "target_sfreq": 256.0}
-    return p
-
-
-PREPROCESS_PARAMS = _build_preprocess_params()
 
 EPOCH_PARAMS = {
     "tmin": -0.2,
@@ -200,43 +185,6 @@ _MODEL_FUNCS = {
     "gamma": (_gamma_func, ["A", "n", "tau"]),
     "lognormal": (_lognormal_func, ["A", "mu", "sigma"]),
 }
-
-
-# ── Preprocessing — delegates to canonical pipeline ─────────────────────────
-
-def preprocess_raw(raw, params):
-    """Run preprocessing via the canonical pipeline.
-
-    Delegates to ``open_normative.preprocessing.preprocess()``. Returns
-    ``(raw, info)`` with the flat-key info schema the downstream TBI
-    aggregation expects.
-    """
-    info: dict = {}
-    try:
-        result = canonical_preprocess(raw, params)
-    except Exception as exc:
-        logger.warning("canonical preprocess raised: %s", exc)
-        info["preprocess_error"] = str(exc)
-        info["reference"] = params.get("reference", "average")
-        info["bad_channels"] = []
-        info["n_bad_channels"] = 0
-        info["asr_applied"] = False
-        info["ica_components_rejected"] = 0
-        return raw, info
-
-    raw_out = result.get("raw", raw)
-    bads = result.get("bad_channels") or []
-    ica_block = result.get("ica") or {}
-    rejected = ica_block.get("rejected_components") or []
-
-    info["reference"] = params.get("reference", "average")
-    info["bad_channels"] = list(bads)
-    info["n_bad_channels"] = len(bads)
-    info["bad_channel_action"] = "interpolated" if bads else "none"
-    info["asr_applied"] = bool(params.get("asr", {}).get("enabled", False))
-    info["ica_components_rejected"] = len(rejected)
-
-    return raw_out, info
 
 
 # ── TCI Computation ─────────────────────────────────────────────────────────
